@@ -24,7 +24,7 @@ const TEMPLATES: Record<string, any> = {
 export type FakeRossum = ReturnType<typeof fakeRossum>;
 
 export function fakeRossum(base = 'https://fake.rossum.app') {
-  // ponytail: one loose record type for every collection; the fake only mirrors wire JSON
+  // One loose record type for every collection; the fake only mirrors wire JSON
   const api = `${base}/api/v1`;
   const db: Record<string, any[]> = {
       organizations: [
