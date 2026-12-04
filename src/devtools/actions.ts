@@ -39,15 +39,22 @@ async function resolveResource(resource: any, lookup: Lookup) {
   return resource;
 }
 
-// Run one GET and append it to `log`, answered or not. `status` comes from the result
-// (getResource carries it) or from the error; a failure without one never reached the server.
-async function logged(log: RequestStep[], step: RequestStep, run: () => Promise<any>) {
+// Run one GET and append it to `log`, answered or not. `statusOf` reads the HTTP status off
+// the result: only getResource carries one, since getJson resolves with the body itself, whose
+// own `status` field is data. A failure takes it from the error; one without it never reached
+// the server.
+async function logged(
+  log: RequestStep[],
+  step: RequestStep,
+  run: () => Promise<any>,
+  statusOf: (r: any) => unknown = () => undefined,
+) {
   const t0 = performance.now();
   const ms = () => Math.round(performance.now() - t0);
   try {
     const r = await run();
-    const status = r && typeof r.status === 'number' ? { status: r.status } : {};
-    log.push({ ...step, ...status, ms: ms() });
+    const s = statusOf(r);
+    log.push({ ...step, ...(typeof s === 'number' ? { status: s } : {}), ms: ms() });
     return r;
   } catch (e) {
     const s = e && (e as any).status;
@@ -61,6 +68,8 @@ export async function loadResource(tabId: string, deps: any) {
   if (!start || !start.resource) return;
   const startKey = store.keyOf(start.resource);
   const log: RequestStep[] = [];
+  // Its popover would describe the load being replaced; it would reopen once this one logs.
+  if (store.requestInfo.value?.id === tabId) store.requestInfo.value = null;
   store.patchTab(tabId, { loading: true, error: null, readOnly: false, requests: [] });
   try {
     let resource = start.resource;
@@ -82,8 +91,11 @@ export async function loadResource(tabId: string, deps: any) {
       });
     const result = cached
       ? { kind: 'json', data: cached }
-      : await logged(log, { apiPath: resource.apiPath as string, purpose: 'shown' }, () =>
-          deps.getResource(resource.apiPath),
+      : await logged(
+          log,
+          { apiPath: resource.apiPath as string, purpose: 'shown' },
+          () => deps.getResource(resource.apiPath),
+          (r) => r && r.status,
         );
     const t2 = tabById(tabId);
     if (!t2 || store.keyOf(t2.resource) !== store.keyOf(resource)) return;
@@ -171,7 +183,12 @@ export async function saveResource(tabId: string, deps: any) {
     // The object changed on the server whatever the tab shows by now, so its history is
     // stale even when the tab has moved on (the early return below).
     if (deps.onSaved) deps.onSaved(t.resource!.apiPath);
-    const fresh = editable(t.resource!.apiPath, await deps.getJson(t.resource!.apiPath));
+    // The re-fetch is now the GET behind the editor, and the cached copy predates the save.
+    const apiPath = t.resource!.apiPath as string;
+    const log: RequestStep[] = [];
+    const raw = await logged(log, { apiPath, purpose: 'shown' }, () => deps.getJson(apiPath));
+    if (deps.putCached) deps.putCached(apiPath, raw);
+    const fresh = editable(apiPath, raw);
     const cur = tabById(tabId);
     if (!cur || store.keyOf(cur.resource) !== startKey) return;
     track('sa_devtools_save');
@@ -181,6 +198,7 @@ export async function saveResource(tabId: string, deps: any) {
       dirty: false,
       diffPreview: null,
       saving: false,
+      requests: log,
     });
     if (deps.reload && cur && cur.source === 'page') deps.reload();
   } catch (e) {

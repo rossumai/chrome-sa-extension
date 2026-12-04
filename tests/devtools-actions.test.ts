@@ -8,9 +8,11 @@ import {
 } from '../src/devtools/actions.js';
 
 const RES = { type: 'queue', id: '1', apiPath: '/api/v1/queues/1', label: 'Queue' };
+const RES2 = { type: 'hook', id: '2', apiPath: '/api/v1/hooks/2', label: 'Hook' };
 beforeEach(() => {
   store.tabs.value = [];
   store.activeId.value = null;
+  store.requestInfo.value = null;
 });
 
 // JSON body fetches go through deps.getResource, which returns a tagged union.
@@ -375,6 +377,37 @@ describe('request log', () => {
     ]);
   });
 
+  it("never reads a lookup body's own numeric `status` field as the HTTP status", async () => {
+    const t = store.openTab({
+      type: 'schema',
+      via: 'queue',
+      queueId: '5',
+      queueApiPath: '/api/v1/queues/5',
+      label: 'Schema',
+    });
+    await loadResource(t.id, {
+      getJson: () =>
+        Promise.resolve({ status: 500, schema: 'https://acme.rossum.app/api/v1/schemas/9' }),
+      getResource: () => asJson({ id: 9 }),
+    });
+    expect(steps()[0]).toEqual({
+      apiPath: '/api/v1/queues/5',
+      purpose: 'lookup',
+      follows: 'schema',
+    });
+  });
+
+  it('closes the open popover of a tab that starts loading again', async () => {
+    const t = store.openTab(RES);
+    const other = store.openTab(RES2);
+    store.requestInfo.value = { id: other.id, x: 0, y: 0 };
+    await loadResource(t.id, { getResource: () => asJson({ id: 1 }) });
+    expect(store.requestInfo.value).not.toBeNull(); // another tab's popover stays
+    store.requestInfo.value = { id: t.id, x: 0, y: 0 };
+    await loadResource(t.id, { getResource: () => asJson({ id: 1 }) });
+    expect(store.requestInfo.value).toBeNull();
+  });
+
   it('starts a fresh log on every load, so a reload never shows the previous one', async () => {
     const t = store.openTab(RES);
     const deps = { getResource: () => asJson({ id: 1 }) };
@@ -442,6 +475,39 @@ describe('annotation content tabs', () => {
 });
 
 describe('saveResource', () => {
+  it('logs the GET that re-fetched the saved object as the request now shown', async () => {
+    const t = store.openTab(RES, 'page');
+    store.patchTab(t.id, {
+      original: { id: 1, name: 'A' },
+      buffer: JSON.stringify({ id: 1, name: 'B' }),
+      requests: [{ apiPath: '/api/v1/queues/1', purpose: 'shown', cachedAt: 1 }],
+    });
+    requestDiff(t.id);
+    await saveResource(t.id, {
+      patch: () => Promise.resolve({}),
+      getJson: () => Promise.resolve({ id: 1, name: 'B' }),
+    });
+    const [step, ...rest] = store.activeTab()!.requests;
+    expect(rest).toEqual([]);
+    expect(step).toMatchObject({ apiPath: '/api/v1/queues/1', purpose: 'shown' });
+    expect(step.cachedAt).toBeUndefined();
+    expect(step.ms).toBeGreaterThanOrEqual(0);
+  });
+  it('replaces the cached copy with the saved object, so a reopen never shows the old one', async () => {
+    const t = store.openTab(RES, 'page');
+    store.patchTab(t.id, {
+      original: { id: 1, name: 'A' },
+      buffer: JSON.stringify({ id: 1, name: 'B' }),
+    });
+    requestDiff(t.id);
+    const putCached = vi.fn();
+    await saveResource(t.id, {
+      patch: () => Promise.resolve({}),
+      getJson: () => Promise.resolve({ id: 1, name: 'B' }),
+      putCached,
+    });
+    expect(putCached).toHaveBeenCalledWith('/api/v1/queues/1', { id: 1, name: 'B' });
+  });
   it('PATCHes only changed keys, re-fetches canonical, then reloads the inspected page', async () => {
     const t = store.openTab(RES, 'page');
     store.patchTab(t.id, {

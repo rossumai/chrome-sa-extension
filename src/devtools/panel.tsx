@@ -422,7 +422,9 @@ export function Panel() {
           requests={active.requests}
           domain={api.getContext().domain}
           now={Date.now()}
-          hidesResults={isAnnotationContentPath(active.resource?.apiPath)}
+          hidesResults={
+            active.original != null && isAnnotationContentPath(active.resource?.apiPath)
+          }
           x={store.requestInfo.value.x}
           y={store.requestInfo.value.y}
           onCopyUrl={(url) => copyText(url, 'URL copied')}

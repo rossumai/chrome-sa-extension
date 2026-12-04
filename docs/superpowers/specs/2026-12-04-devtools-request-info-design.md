@@ -29,4 +29,9 @@ returns only the body, so a successful lookup has a time but no status. `resourc
 gives a cache hit's age. Body size is not shown: `r.json()` gives no byte count, and
 Content-Length is the compressed size, when it is sent at all.
 
+After a save, the re-fetch that refills the editor becomes the tab's one `shown` step, and it
+replaces the cached copy, which until then outlived the save: a reopen within 60 s showed the
+pre-save object, and the popover would have called it a cache hit. The popover closes when
+the tab it describes starts loading again or the page tab follows the page elsewhere.
+
 New usage event: `sa_devtools_request_info` (popover opened).

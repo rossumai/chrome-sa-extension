@@ -647,6 +647,29 @@ describe('DevTools Panel', () => {
       expect(writeText).toHaveBeenCalledWith('https://acme.rossum.app/api/v1/queues/1');
     });
 
+    it('notes the hidden results tree only when the content actually loaded', async () => {
+      const CONTENT = {
+        type: 'annotation',
+        id: '5',
+        apiPath: '/api/v1/annotations/5/content',
+        label: 'Content',
+      };
+      const step = { apiPath: CONTENT.apiPath, purpose: 'shown' as const, status: 404 };
+      const t = store.openTab(CONTENT, 'page');
+      store.patchTab(t.id, { error: 'Not found (404)', requests: [step] });
+      const root = mount();
+      infoBtn(root)!.click();
+      await waitFor(() => root.querySelector('.' + info.info));
+      expect(root.querySelector('.' + info.info)!.textContent).not.toMatch(/results/);
+      store.patchTab(t.id, {
+        error: null,
+        original: { content: [] },
+        requests: [{ ...step, status: 200 }],
+      });
+      rerender(root);
+      await waitFor(() => /results/.test(root.querySelector('.' + info.info)!.textContent));
+    });
+
     it("names the active tab's request in the request bar's placeholder", () => {
       const t = store.openTab(RES, 'page');
       store.patchTab(t.id, { original: { id: 1 } });

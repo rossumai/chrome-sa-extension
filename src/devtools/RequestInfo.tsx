@@ -60,8 +60,9 @@ export default function RequestInfo({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const over = el.getBoundingClientRect().right - (window.innerWidth - 8);
-    el.style.left = `${Math.max(8, over > 0 ? x - over : x)}px`;
+    // From the width, not the current right edge: a re-run starts from an already-slid left.
+    const room = window.innerWidth - 8 - el.getBoundingClientRect().width;
+    el.style.left = `${Math.max(8, Math.min(x, room))}px`;
   }, [x, requests]);
   return (
     <div

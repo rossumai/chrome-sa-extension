@@ -20,6 +20,9 @@
   flex-direction: column;
   gap: 6px;
 }
+.step {
+  min-width: 0;
+}
 .line {
   display: flex;
   align-items: center;

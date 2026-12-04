@@ -97,6 +97,44 @@ describe('RequestInfo', () => {
     expect(onCopyCurl).toHaveBeenCalledWith('/api/v1/schemas/9');
   });
 
+  it('stays inside the panel when its content changes while open near the right edge', () => {
+    // jsdom has no layout: a 300px-wide popover, placed wherever its inline `left` says.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const left = parseFloat(this.style.left) || 0;
+        return { left, right: left + 300, width: 300, top: 0, bottom: 0, height: 0 } as DOMRect;
+      });
+    const width = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: 500, configurable: true });
+    const root = document.createElement('div');
+    const draw = (requests: RequestStep[]) =>
+      render(
+        <RequestInfo
+          requests={requests}
+          domain={DOMAIN}
+          now={NOW}
+          hidesResults={false}
+          x={400}
+          onCopyUrl={() => {}}
+          onCopyCurl={() => {}}
+        />,
+        root,
+      );
+    const lookup: RequestStep = {
+      apiPath: '/api/v1/queues/5',
+      purpose: 'lookup',
+      follows: 'schema',
+    };
+    draw([lookup]);
+    const el = root.querySelector<HTMLElement>('.' + styles.info)!;
+    expect(el.style.left).toBe('192px'); // 500 - 8 - 300
+    draw([lookup, { apiPath: '/api/v1/schemas/9', purpose: 'shown', status: 200 }]);
+    expect(el.style.left).toBe('192px');
+    Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+    rect.mockRestore();
+  });
+
   it('offers no copy buttons when the lookup failed and nothing was shown', () => {
     const { root } = mount([
       { apiPath: '/api/v1/queues/5', purpose: 'lookup', follows: 'schema', status: 403 },

@@ -230,13 +230,19 @@ export function syncPageTab(resource: ResourceDescriptor | null) {
     if (activeId.value === null) activeId.value = tab.id;
     return { tab, changed: true };
   }
+  // Following the page to another object (or to none) resets the tab under its popover.
+  const closeInfo = () => {
+    if (requestInfo.value?.id === pageTab.id) requestInfo.value = null;
+  };
   if (!resource) {
     if (pageTab.resource === null) return { tab: pageTab, changed: false };
+    closeInfo();
     const reset = blankTab(pageTab.id, 'page', null);
     tabs.value = tabs.value.map((t) => (t.id === pageTab.id ? reset : t));
     return { tab: reset, changed: true };
   }
   if (keyOf(pageTab.resource) !== keyOf(resource)) {
+    closeInfo();
     const reset = blankTab(pageTab.id, 'page', resource);
     tabs.value = tabs.value.map((t) => (t.id === pageTab.id ? reset : t));
     return { tab: reset, changed: true };
