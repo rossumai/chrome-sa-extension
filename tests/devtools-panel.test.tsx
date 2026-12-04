@@ -13,6 +13,7 @@ import rail from '../src/devtools/HistoryRail.module.css';
 import diff from '../src/devtools/DiffConfirm.module.css';
 import preview from '../src/devtools/PreviewPane.module.css';
 import vdiff from '../src/devtools/VersionDiff.module.css';
+import info from '../src/devtools/RequestInfo.module.css';
 
 async function waitFor(fn: any, tries = 100) {
   for (let i = 0; i < tries; i++) {
@@ -41,6 +42,7 @@ beforeEach(() => {
   store.tabMenu.value = null;
   store._resetToast();
   store.curlMenu.value = false;
+  store.requestInfo.value = null;
   globalThis.URL.createObjectURL = () => 'blob:mock';
   globalThis.URL.revokeObjectURL = () => {};
 });
@@ -568,6 +570,90 @@ describe('DevTools Panel', () => {
       (menuBtn as HTMLElement).click();
       await waitFor(() => writeText.mock.calls.length > 0);
       expect(writeText.mock.calls[0][0]).toContain('tok_live_123');
+    });
+  });
+
+  describe('Request info', () => {
+    const SHOWN = { apiPath: '/api/v1/queues/1', purpose: 'shown' as const, status: 200, ms: 42 };
+    const infoBtn = (root: Element) => root.querySelector<HTMLElement>('.' + styles.tabInfo);
+
+    it('puts an (i) on the active tab once it has made a request, and on no other tab', () => {
+      const page = store.openTab(RES, 'page');
+      store.patchTab(page.id, { original: { id: 1 }, requests: [SHOWN] });
+      const link = store.openTab(RES2, 'link');
+      store.patchTab(link.id, { original: { id: 2 }, requests: [] });
+      let root = mount();
+      expect(infoBtn(root)).toBeNull(); // the active link tab has no request yet
+      store.setActive(page.id);
+      root = mount();
+      const btns = root.querySelectorAll('.' + styles.tabInfo);
+      expect(btns).toHaveLength(1);
+      expect(btns[0].closest('.' + styles.tab)!.classList.contains(styles.active)).toBe(true);
+    });
+
+    it('opens the popover with the request on click, and closes it on a second click', async () => {
+      const t = store.openTab(RES, 'page');
+      store.patchTab(t.id, { original: { id: 1 }, requests: [SHOWN] });
+      const root = mount();
+      infoBtn(root)!.click();
+      await waitFor(() => root.querySelector('.' + info.info));
+      expect(root.querySelector('.' + info.info)!.textContent).toContain('/api/v1/queues/1');
+      infoBtn(root)!.click();
+      await waitFor(() => !root.querySelector('.' + info.info));
+    });
+
+    it('closes the popover on Escape and on a mousedown outside it', async () => {
+      const t = store.openTab(RES, 'page');
+      store.patchTab(t.id, { original: { id: 1 }, requests: [SHOWN] });
+      const root = mount();
+      document.body.appendChild(root);
+      infoBtn(root)!.click();
+      await waitFor(() => root.querySelector('.' + info.info));
+      root
+        .querySelector('.' + info.info)!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      expect(store.requestInfo.value).not.toBeNull(); // a click inside keeps it open
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await waitFor(() => !root.querySelector('.' + info.info));
+      infoBtn(root)!.click();
+      await waitFor(() => root.querySelector('.' + info.info));
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await waitFor(() => !root.querySelector('.' + info.info));
+      root.remove();
+    });
+
+    it('closes the popover when another tab is activated', () => {
+      const t = store.openTab(RES, 'page');
+      store.patchTab(t.id, { requests: [SHOWN] });
+      const link = store.openTab(RES2, 'link');
+      store.requestInfo.value = { id: t.id, x: 0, y: 0 };
+      store.setActive(link.id);
+      expect(store.requestInfo.value).toBeNull();
+    });
+
+    it('copies the full URL of the shown request', async () => {
+      const writeText = vi.fn((_text: string) => Promise.resolve());
+      (globalThis.navigator as any).clipboard = { writeText };
+      api.init('https://acme.rossum.app', 'tok');
+      const t = store.openTab(RES, 'page');
+      store.patchTab(t.id, { original: { id: 1 }, requests: [SHOWN] });
+      const root = mount();
+      infoBtn(root)!.click();
+      await waitFor(() => root.querySelector('.' + info.info));
+      [...root.querySelectorAll<HTMLElement>('.' + info.info + ' button')]
+        .find((b) => b.textContent === 'Copy URL')!
+        .click();
+      await waitFor(() => writeText.mock.calls.length > 0);
+      expect(writeText).toHaveBeenCalledWith('https://acme.rossum.app/api/v1/queues/1');
+    });
+
+    it("names the active tab's request in the request bar's placeholder", () => {
+      const t = store.openTab(RES, 'page');
+      store.patchTab(t.id, { original: { id: 1 } });
+      const root = mount();
+      expect(root.querySelector<HTMLInputElement>('.' + req.input)!.placeholder).toBe(
+        'queues/1  —  type to search endpoints',
+      );
     });
   });
 

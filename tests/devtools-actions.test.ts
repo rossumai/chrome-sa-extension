@@ -269,6 +269,121 @@ describe('loadResource', () => {
   });
 });
 
+// What the request-info popover shows: every GET behind the JSON on a tab, in order.
+describe('request log', () => {
+  const steps = () => store.activeTab()!.requests.map(({ ms, ...rest }) => rest);
+
+  it('records the one GET behind a directly addressed object, with its status and timing', async () => {
+    const t = store.openTab(RES);
+    await loadResource(t.id, {
+      getResource: () => Promise.resolve({ kind: 'json', data: { id: 1 }, status: 200 }),
+    });
+    expect(steps()).toEqual([{ apiPath: '/api/v1/queues/1', purpose: 'shown', status: 200 }]);
+    expect(store.activeTab()!.requests[0].ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it('records the lookup GET first, then the GET whose result is shown', async () => {
+    const t = store.openTab({
+      type: 'schema',
+      via: 'queue',
+      queueId: '5',
+      queueApiPath: '/api/v1/queues/5',
+      label: 'Schema',
+    });
+    const getJson = vi.fn().mockResolvedValueOnce({
+      schema: 'https://acme.rossum.app/api/v1/schemas/9',
+    });
+    await loadResource(t.id, {
+      getJson,
+      getResource: () => Promise.resolve({ kind: 'json', data: { id: 9 }, status: 200 }),
+    });
+    expect(steps()).toEqual([
+      { apiPath: '/api/v1/queues/5', purpose: 'lookup', follows: 'schema' },
+      { apiPath: '/api/v1/schemas/9', purpose: 'shown', status: 200 },
+    ]);
+  });
+
+  it('names the link an inbox and an organization lookup follow', async () => {
+    const inbox = store.openTab({
+      type: 'inbox',
+      via: 'queue-inbox',
+      queueId: '5',
+      queueApiPath: '/api/v1/queues/5',
+      label: 'Inbox',
+    });
+    await loadResource(inbox.id, {
+      getJson: () => Promise.resolve({ inbox: 'https://acme.rossum.app/api/v1/inboxes/3' }),
+      getResource: () => asJson({ id: 3 }),
+    });
+    expect(steps()[0]).toEqual({
+      apiPath: '/api/v1/queues/5',
+      purpose: 'lookup',
+      follows: 'inbox',
+    });
+
+    const org = store.openTab({ type: 'organization', via: 'org', label: 'Organization' });
+    await loadResource(org.id, {
+      getJson: () =>
+        Promise.resolve({ results: [{ url: 'https://acme.rossum.app/api/v1/organizations/1' }] }),
+      getResource: () => asJson({ id: 1 }),
+    });
+    expect(steps()[0]).toEqual({
+      apiPath: '/api/v1/organizations',
+      purpose: 'lookup',
+      follows: 'results[0].url',
+    });
+  });
+
+  it('records a cache hit as no request, with when the cached copy was fetched', async () => {
+    const t = store.openTab(RES);
+    const getResource = vi.fn();
+    await loadResource(t.id, {
+      getResource,
+      getCached: () => ({ id: 1 }),
+      cachedAt: () => 1_700_000_000_000,
+    });
+    expect(getResource).not.toHaveBeenCalled();
+    expect(store.activeTab()!.requests).toEqual([
+      { apiPath: '/api/v1/queues/1', purpose: 'shown', cachedAt: 1_700_000_000_000 },
+    ]);
+  });
+
+  it('records the status of a GET that failed', async () => {
+    const t = store.openTab(RES);
+    await loadResource(t.id, {
+      getResource: () => Promise.reject(Object.assign(new Error('x'), { status: 404 })),
+    });
+    expect(steps()).toEqual([{ apiPath: '/api/v1/queues/1', purpose: 'shown', status: 404 }]);
+  });
+
+  it('records a lookup that failed, and nothing after it', async () => {
+    const t = store.openTab({
+      type: 'schema',
+      via: 'queue',
+      queueId: '5',
+      queueApiPath: '/api/v1/queues/5',
+      label: 'Schema',
+    });
+    const getResource = vi.fn();
+    await loadResource(t.id, {
+      getJson: () => Promise.reject(Object.assign(new Error('x'), { status: 403 })),
+      getResource,
+    });
+    expect(getResource).not.toHaveBeenCalled();
+    expect(steps()).toEqual([
+      { apiPath: '/api/v1/queues/5', purpose: 'lookup', follows: 'schema', status: 403 },
+    ]);
+  });
+
+  it('starts a fresh log on every load, so a reload never shows the previous one', async () => {
+    const t = store.openTab(RES);
+    const deps = { getResource: () => asJson({ id: 1 }) };
+    await loadResource(t.id, deps);
+    await loadResource(t.id, deps);
+    expect(store.activeTab()!.requests).toHaveLength(1);
+  });
+});
+
 describe('requestDiff', () => {
   it('rejects invalid JSON', () => {
     const t = store.openTab(RES);

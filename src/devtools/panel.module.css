@@ -128,6 +128,21 @@
   line-height: 1;
   padding: 0 2px;
 }
+.tabInfo {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  opacity: 0.6;
+  padding: 0 1px;
+}
+.tabInfo:hover,
+.tabInfo[aria-expanded='true'] {
+  opacity: 1;
+  color: var(--accent);
+}
 .linkmenu {
   position: fixed;
   z-index: 10;

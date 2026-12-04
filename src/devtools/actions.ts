@@ -5,6 +5,7 @@ import { buildPatchBody } from './diff.js';
 import { resourceFromApiUrl, genericResourceFromPath } from './resourceFromApiUrl.js';
 import { normalizeRequestInput } from './requestInput.js';
 import { isAnnotationContentPath, forEditing } from './annotationContent.js';
+import type { RequestStep } from './store.js';
 
 const PRETTY = (o: any) => JSON.stringify(o, null, 2);
 // What the editor shows for a fetched body: an annotation's content drops its duplicate tree.
@@ -12,22 +13,25 @@ const editable = (apiPath: string | undefined, data: any) =>
   isAnnotationContentPath(apiPath) ? forEditing(data) : data;
 const tabById = (id: string) => store.tabs.value.find((t) => t.id === id) || null;
 
-async function resolveResource(resource: any, deps: any) {
+// A lookup GET: fetches the object that names the one to show, and returns its body.
+type Lookup = (apiPath: string, follows: string) => Promise<any>;
+
+async function resolveResource(resource: any, lookup: Lookup) {
   if (!resource || !resource.via) return resource;
   if (resource.via === 'queue') {
-    const queue = await deps.getJson(resource.queueApiPath);
+    const queue = await lookup(resource.queueApiPath, 'schema');
     const schema = resourceFromApiUrl(queue && queue.schema);
     if (!schema) throw Object.assign(new Error('no schema'), { noSchema: true });
     return schema;
   }
   if (resource.via === 'queue-inbox') {
-    const queue = await deps.getJson(resource.queueApiPath);
+    const queue = await lookup(resource.queueApiPath, 'inbox');
     const inbox = resourceFromApiUrl(queue && queue.inbox);
     if (!inbox) throw Object.assign(new Error('no inbox'), { noInbox: true });
     return inbox;
   }
   if (resource.via === 'org') {
-    const list = await deps.getJson('/api/v1/organizations');
+    const list = await lookup('/api/v1/organizations', 'results[0].url');
     const org = resourceFromApiUrl(list && list.results && list.results[0] && list.results[0].url);
     if (!org) throw Object.assign(new Error('no org'), { noOrg: true });
     return org;
@@ -35,23 +39,52 @@ async function resolveResource(resource: any, deps: any) {
   return resource;
 }
 
+// Run one GET and append it to `log`, answered or not. `status` comes from the result
+// (getResource carries it) or from the error; a failure without one never reached the server.
+async function logged(log: RequestStep[], step: RequestStep, run: () => Promise<any>) {
+  const t0 = performance.now();
+  const ms = () => Math.round(performance.now() - t0);
+  try {
+    const r = await run();
+    const status = r && typeof r.status === 'number' ? { status: r.status } : {};
+    log.push({ ...step, ...status, ms: ms() });
+    return r;
+  } catch (e) {
+    const s = e && (e as any).status;
+    log.push({ ...step, ...(typeof s === 'number' ? { status: s } : { failed: true }), ms: ms() });
+    throw e;
+  }
+}
+
 export async function loadResource(tabId: string, deps: any) {
   const start = tabById(tabId);
   if (!start || !start.resource) return;
   const startKey = store.keyOf(start.resource);
-  store.patchTab(tabId, { loading: true, error: null, readOnly: false });
+  const log: RequestStep[] = [];
+  store.patchTab(tabId, { loading: true, error: null, readOnly: false, requests: [] });
   try {
     let resource = start.resource;
     if (resource.via) {
-      resource = await resolveResource(resource, deps);
+      resource = await resolveResource(resource, (apiPath, follows) =>
+        logged(log, { apiPath, purpose: 'lookup', follows }, () => deps.getJson(apiPath)),
+      );
       const t = tabById(tabId);
       if (!t || store.keyOf(t.resource) !== startKey) return;
-      store.patchTab(tabId, { resource });
+      store.patchTab(tabId, { resource, requests: [...log] });
     }
     const cached = deps.getCached ? deps.getCached(resource.apiPath) : null;
+    const cachedAt = cached && deps.cachedAt ? deps.cachedAt(resource.apiPath) : null;
+    if (cached)
+      log.push({
+        apiPath: resource.apiPath as string,
+        purpose: 'shown',
+        ...(typeof cachedAt === 'number' ? { cachedAt } : {}),
+      });
     const result = cached
       ? { kind: 'json', data: cached }
-      : await deps.getResource(resource.apiPath);
+      : await logged(log, { apiPath: resource.apiPath as string, purpose: 'shown' }, () =>
+          deps.getResource(resource.apiPath),
+        );
     const t2 = tabById(tabId);
     if (!t2 || store.keyOf(t2.resource) !== store.keyOf(resource)) return;
     if (result.kind === 'blob') {
@@ -68,6 +101,7 @@ export async function loadResource(tabId: string, deps: any) {
         dirty: false,
         loading: false,
         readOnly: true,
+        requests: [...log],
       });
     } else {
       const data = editable(resource.apiPath, result.data);
@@ -78,6 +112,7 @@ export async function loadResource(tabId: string, deps: any) {
         loading: false,
         readOnly: !!resource.readOnly,
         preview: null,
+        requests: [...log],
       });
       // Warm the cache only on a genuine fetch — re-putting a cache HIT would reset
       // its freshness clock and let a >60s-old object be served indefinitely.
@@ -103,7 +138,7 @@ export async function loadResource(tabId: string, deps: any) {
       readOnly = true;
       error = 'You can view this resource but not edit it (server declined writes).';
     } else if (s === 401) error = 'Session expired — reload the Rossum page.';
-    store.patchTab(tabId, { error, readOnly, loading: false, preview: null });
+    store.patchTab(tabId, { error, readOnly, loading: false, preview: null, requests: [...log] });
   }
 }
 
