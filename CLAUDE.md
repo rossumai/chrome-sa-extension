@@ -611,6 +611,10 @@ rest. A 24h TTL sweep purges entries that were never consumed.
   its duplicate `results` tree and saved with `PATCH /content`. A toolbar under the tabs
   holds view controls — Soft-wrap (Alt+Z) and, on queue, hook, schema and rule tabs, a version
   rail diffing each version against the one before it; the bottom bar is for requests only.
+  The request bar's placeholder names the active tab's GET, and an (i) on the active tab opens
+  every GET behind its JSON (`RequestInfo.tsx`, from the tab's `requests` log written by
+  `loadResource`): a lookup that only finds the object (a queue's `schema` link), then the one
+  whose result is shown — or that a cached copy was served and no request was made.
   Nothing leaves the browser.
 
 ## Safety invariants
@@ -994,7 +998,8 @@ older ones as history. Currently authoritative per area:
   `2026-08-07-mdh-provenance-side-panel-design.md`,
   `2026-06-30-unified-dataset-import-design.md`, `2026-07-04-export-unify-design.md`
 - **DevTools panel** — `2026-07-10-devtools-rossum-panel-design.md`,
-  `2026-07-17-devtools-request-bar-curl-design.md`
+  `2026-07-17-devtools-request-bar-curl-design.md`,
+  `2026-12-04-devtools-request-info-design.md` (the (i) popover and the placeholder)
 - **Modals (shared)** — `2026-09-07-modal-header-rhythm-design.md` (header metrics, `ModalField`,
   the label-contrast fix)
 - **Popup** — `2026-07-16-popup-unlock-reviewing-annotation-design.md`,
