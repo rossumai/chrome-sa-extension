@@ -14,6 +14,8 @@ import { openPanelForTab } from '../../sidepanel/panelScope.js';
 import { ORG_NAME_KEY, orgNameOn } from '../../rossum/orgName.js';
 import { VIEWED_KEY } from '../../inspector/viewed.js';
 import OffSite from './OffSite.jsx';
+import DevAgentRow from './DevAgentRow.jsx';
+import { DEV_AGENT_BUILD } from '../../agent/devAgent.js';
 import ConsoleView, { ConsoleHeaderActions } from './ConsoleView.jsx';
 import { UnlockNoticeText } from './NoticeLine.jsx';
 import { readConsoleTab } from '../consoleTab.js';
@@ -442,6 +444,9 @@ export default function App({ tab }: { tab?: any }) {
                     onChange={() => setMessageToggle('devDebugEnabled')}
                   />
                 </div>
+
+                {/* Developer builds only (npm run build:dev): which agent Mr. Fabry talks to. */}
+                {DEV_AGENT_BUILD && <DevAgentRow />}
               </section>
 
               <div class={card.cardRow}>
