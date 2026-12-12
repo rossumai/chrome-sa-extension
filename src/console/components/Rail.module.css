@@ -125,3 +125,21 @@
     display: none !important;
   }
 }
+
+/* A developer build's DEV AGENT chip (src/agent/devAgent.ts): pinned to the rail's foot, in the
+   warning family, so a dev agent's answers are never mistaken for the org's own. */
+.devAgent {
+  margin-top: auto;
+  width: 64px;
+  padding: 4px 2px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

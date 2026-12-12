@@ -55,6 +55,31 @@ describe('createChat', () => {
   });
 });
 
+describe('dev agent override (dev builds only)', () => {
+  const chatOk = () =>
+    vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ chat_id: 'chat_1' }) });
+
+  it('sends agent calls to the override, but keeps the org as X-Rossum-Api-Url', async () => {
+    agentApi.init('https://acme.rossum.app', 'tok123', 'http://localhost:4111/api/v1');
+    const fetchMock = chatOk();
+    global.fetch = fetchMock;
+    await agentApi.createChat();
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://localhost:4111/api/v1/chats');
+    expect(opts.headers['X-Rossum-Api-Url']).toBe('https://acme.rossum.app/api/v1');
+  });
+
+  it("a null override is the org's own agent", async () => {
+    agentApi.init('https://acme.rossum.app', 'tok123', null);
+    const fetchMock = chatOk();
+    global.fetch = fetchMock;
+    await agentApi.createChat();
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://acme.rossum.app/svc/rossum-agent/api/v1/chats',
+    );
+  });
+});
+
 describe('streamMessage', () => {
   it('emits parsed events and posts content', async () => {
     const fetchMock = vi

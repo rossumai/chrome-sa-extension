@@ -23,10 +23,24 @@ function consoleBaseCss() {
   }
   return segments.sort((a, b) => a.n - b.n).map((s) => s.seg).join('');
 }
-module.exports = { CONSOLE_GLOBAL_PARTS, consoleBaseCss };
+// The developer build (`npm run build:dev`, `npm run dev:agent`): __DEV_AGENT__ turns on the
+// popup's Fabry agent picker (src/agent/devAgent.ts), and the local agent's origin is added to
+// dist/manifest.json's host_permissions so the Console may call it. The Web Store build never
+// passes --dev, so minification strips the picker and the dev agent URLs entirely.
+// Exported for tests/dev-agent.test.ts and tests/dev-agent-bundle.test.ts.
+function buildFlags(argv) {
+  const dev = argv.includes('--dev');
+  return {
+    define: { __DEV_AGENT__: dev ? 'true' : 'false' },
+    hostPermissions: dev ? ['http://localhost:4111/*'] : [],
+  };
+}
+module.exports = { CONSOLE_GLOBAL_PARTS, consoleBaseCss, buildFlags };
 if (require.main !== module) return;
 
 const isWatch = process.argv.includes('--watch');
+const flags = buildFlags(process.argv);
+if (flags.define.__DEV_AGENT__ === 'true') console.log('dev agent build: ON');
 
 // ── Git-based versioning ───────────────────────────
 const gitHash = execSync('git rev-parse --short HEAD').toString().trim();
@@ -45,6 +59,7 @@ for (const dir of ['dist/popup', 'dist/icons', 'dist/console', 'dist/devtools', 
 const manifest = JSON.parse(readFileSync('manifest.json', 'utf8'));
 manifest.version = chromeVersion;
 manifest.version_name = gitHash;
+manifest.host_permissions = [...manifest.host_permissions, ...flags.hostPermissions];
 writeFileSync('dist/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
 
 cpSync('icons', 'dist/icons', { recursive: true });
@@ -110,6 +125,7 @@ const options = {
   logLevel: 'info',
   jsxFactory: 'h',
   jsxFragment: 'Fragment',
+  define: flags.define,
 };
 
 // ── Document stylesheets (src/docs/, the localpages port) ─────────────────────

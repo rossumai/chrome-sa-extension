@@ -1,6 +1,6 @@
 // src/console/components/Rail.tsx
 import { h } from 'preact';
-import { activeApp, experimentalUnlocked } from '../store.js';
+import { activeApp, experimentalUnlocked, devAgentChip } from '../store.js';
 import { visibleApps } from '../apps.jsx';
 import FabryMark from '../../ui/FabryMark.jsx';
 import styles from './Rail.module.css';
@@ -12,6 +12,7 @@ const FABRY_ICON = <FabryMark size={20} animated={false} />;
 export default function Rail() {
   const active = activeApp.value;
   const unlocked = experimentalUnlocked.value;
+  const devAgent = devAgentChip.value;
   return (
     <nav class={styles.rail} aria-label="Application switcher">
       {visibleApps(unlocked).map((a) => (
@@ -34,6 +35,15 @@ export default function Rail() {
           {a.exp && <span class={styles.exp}>exp</span>}
         </button>
       ))}
+      {devAgent && (
+        <div
+          data-dev-agent
+          class={styles.devAgent}
+          title="A developer build: Mr. Fabry's calls go to a development agent, not this org's"
+        >
+          DEV AGENT · {devAgent}
+        </div>
+      )}
     </nav>
   );
 }
