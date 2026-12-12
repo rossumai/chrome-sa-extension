@@ -14,7 +14,19 @@ const { buildFlags } = require('../build.js') as {
   buildFlags: (argv: string[]) => { define: Record<string, string> };
 };
 
-const DEV_STRINGS = ['localhost:4111', 'review-pat-mr-fabry', 'fabryDevAgent'];
+// The URLs and the key, AND the dev UI's fingerprints (its copy and data- hooks): esbuild inlines
+// a constant imported from another module only after tree-shaking, so `IMPORTED_FALSE && <X />`
+// leaves X's whole body in the bundle — unreachable, but shipped. Only the define itself is
+// folded early enough to drop it.
+const DEV_STRINGS = [
+  'localhost:4111',
+  'review-pat-mr-fabry',
+  'fabryDevAgent',
+  'data-dev-agent',
+  'DEV AGENT',
+  'Fabry agent (dev build)',
+  'Applies when the Console reloads',
+];
 
 async function bundled(argv: string[]): Promise<string> {
   const res = await esbuild.build({

@@ -30,8 +30,10 @@ esbuild bundles ES modules from `src/` into `dist/`. No transpilation, no other 
   app on the next Console load, with a DEV AGENT chip on the rail. The URL is built by
   construction (`src/agent/devAgent.ts`); `X-Rossum-Api-Url` stays the org. The plain build
   defines it false, and `tests/dev-agent-bundle.test.ts` bundles the real Console and popup both
-  ways to prove the Web Store build ships no dev string — keep every dev URL and the key inside
-  `__DEV_AGENT__`: esbuild does NOT inline the exported `DEV_AGENT_BUILD` across modules.
+  ways to prove the Web Store build ships none of it (dev URLs, the key, the picker's copy, the
+  chip, their `data-` hooks). **Gate dev-only code on `__DEV_AGENT__` itself at each use
+  site**, never on a constant imported from another module: esbuild inlines an imported constant
+  only AFTER tree-shaking, so `IMPORTED_FALSE && <X />` still ships X's whole body, unreachable.
 - `npm run typecheck` — `tsc --noEmit` for `src/`, then `-p tsconfig.tests.json` for `tests/`.
   Two programs, not one: see TypeScript below for why.
 - `npm test` — Vitest. `tests/dead-code.test.ts` is a repo-hygiene guard, not a behaviour

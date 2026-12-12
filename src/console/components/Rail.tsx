@@ -35,7 +35,8 @@ export default function Rail() {
           {a.exp && <span class={styles.exp}>exp</span>}
         </button>
       ))}
-      {devAgent && (
+      {/* __DEV_AGENT__ first: folded at build time, so the Web Store build drops the chip. */}
+      {__DEV_AGENT__ && devAgent && (
         <div
           data-dev-agent
           class={styles.devAgent}

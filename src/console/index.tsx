@@ -31,7 +31,7 @@ import { track } from '../usage/track.js';
 import Console from './components/Console.jsx';
 import * as mdhApi from '../mdh/api.js';
 import * as agentApi from '../agent/agentApi.js';
-import { DEV_AGENT_BUILD, DEV_AGENT_KEY, devAgentBase, devAgentLabel } from '../agent/devAgent.js';
+import { DEV_AGENT_KEY, devAgentBase, devAgentLabel } from '../agent/devAgent.js';
 import * as mdhStore from '../mdh/store.js';
 import { initMdh } from '../mdh/index.jsx';
 import * as auditApi from '../audit/api.js';
@@ -153,7 +153,7 @@ async function boot() {
     'experimentalUnlocked',
     'orgNameEnabled',
     // The dev agent picker's choice — read only by a developer build (src/agent/devAgent.ts).
-    ...(DEV_AGENT_BUILD ? [DEV_AGENT_KEY] : []),
+    ...(__DEV_AGENT__ ? [DEV_AGENT_KEY] : []),
   ]);
   const entry = authKey ? stored[authKey] : null;
 
@@ -240,7 +240,7 @@ async function boot() {
   mdhApi.init(domain, token);
   // A developer build may point every Fabry call at a local mr-fabry or a review app; the Web
   // Store build always passes null (devAgentBase is compiled down to `return null`).
-  const devChoice = DEV_AGENT_BUILD ? stored[DEV_AGENT_KEY] : undefined;
+  const devChoice = __DEV_AGENT__ ? stored[DEV_AGENT_KEY] : undefined;
   agentApi.init(domain, token, devAgentBase(devChoice));
   devAgentChip.value = devAgentLabel(devChoice);
 

@@ -3,18 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { h, render } from 'preact';
 import App from '../src/popup/components/App.jsx';
 
-// App renders the Fabry agent picker only in a developer build (DEV_AGENT_BUILD, which the Web
-// Store build compiles to false). A getter, so each test can flip the build kind.
-const build = vi.hoisted(() => ({ dev: true }));
-vi.mock('../src/agent/devAgent.js', async (importOriginal) => {
-  const real: any = await importOriginal();
-  return {
-    ...real,
-    get DEV_AGENT_BUILD() {
-      return build.dev;
-    },
-  };
-});
+// App renders the Fabry agent picker in a developer build (vitest defines __DEV_AGENT__ true).
+// That the Web Store build has none of it is proved on the real bundle by
+// tests/dev-agent-bundle.test.ts, which a runtime mock cannot show.
 
 async function waitFor(cond: any, timeout = 2000) {
   const start = Date.now();
@@ -76,14 +67,7 @@ async function mountApp(seed: any) {
 
 describe('the Fabry agent picker in the popup', () => {
   it('is in a developer build', async () => {
-    build.dev = true;
     await mountApp({});
     expect(document.body.querySelector('[data-dev-agent-row]')).not.toBeNull();
-  });
-
-  it('is not in the Web Store build', async () => {
-    build.dev = false;
-    await mountApp({});
-    expect(document.body.querySelector('[data-dev-agent-row]')).toBeNull();
   });
 });

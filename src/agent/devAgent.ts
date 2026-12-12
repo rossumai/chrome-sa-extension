@@ -11,10 +11,11 @@
 /** The choice the popup stores; anything that is not exactly this shape means production. */
 export type DevAgentChoice = { kind: 'prod' | 'local' | 'review'; mr?: number };
 
-export const DEV_AGENT_BUILD: boolean = __DEV_AGENT__;
-
-// Empty outside a dev build, so even a reference that survives minification (esbuild does not
-// inline DEV_AGENT_BUILD across modules) carries no dev string into the Web Store build.
+// Gate dev-only code on `__DEV_AGENT__` itself at each use site, never on a constant exported from
+// here: esbuild inlines an imported constant only AFTER tree-shaking, so `IMPORTED_FALSE && <X />`
+// still ships X's whole body (unreachable). The define is folded early enough to drop it.
+//
+// Empty outside a dev build, so a reference that does survive carries no dev string.
 export const DEV_AGENT_KEY: string = __DEV_AGENT__ ? 'fabryDevAgent' : '';
 
 function reviewMr(choice: any): number | null {

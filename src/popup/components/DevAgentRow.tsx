@@ -1,5 +1,5 @@
 // src/popup/components/DevAgentRow.tsx
-// A developer build's Fabry agent picker (App renders it only when DEV_AGENT_BUILD): which agent
+// A developer build's Fabry agent picker (App renders it only when __DEV_AGENT__): which agent
 // every Fabry call in the Console goes to. It stores the choice under DEV_AGENT_KEY and nothing
 // else; the Console reads it at boot (src/console/index.tsx) and turns it into an agent URL with
 // devAgentBase, which only ever builds the local or a review-app URL.

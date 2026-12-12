@@ -15,7 +15,6 @@ import { ORG_NAME_KEY, orgNameOn } from '../../rossum/orgName.js';
 import { VIEWED_KEY } from '../../inspector/viewed.js';
 import OffSite from './OffSite.jsx';
 import DevAgentRow from './DevAgentRow.jsx';
-import { DEV_AGENT_BUILD } from '../../agent/devAgent.js';
 import ConsoleView, { ConsoleHeaderActions } from './ConsoleView.jsx';
 import { UnlockNoticeText } from './NoticeLine.jsx';
 import { readConsoleTab } from '../consoleTab.js';
@@ -445,8 +444,10 @@ export default function App({ tab }: { tab?: any }) {
                   />
                 </div>
 
-                {/* Developer builds only (npm run build:dev): which agent Mr. Fabry talks to. */}
-                {DEV_AGENT_BUILD && <DevAgentRow />}
+                {/* Developer builds only (npm run build:dev): which agent Mr. Fabry talks to. Gated on the
+                    define itself, which esbuild folds before tree-shaking, so the Web Store build
+                    drops DevAgentRow entirely (tests/dev-agent-bundle.test.ts). */}
+                {__DEV_AGENT__ && <DevAgentRow />}
               </section>
 
               <div class={card.cardRow}>
