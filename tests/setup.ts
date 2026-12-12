@@ -1,3 +1,6 @@
+import { afterAll } from 'vitest';
+import { cancelPreactEffects, trackPreactEffects } from './support/preactEffects.js';
+
 // Polyfills for jsdom limitations that surface during tests.
 //
 // jsdom does not implement `Range.prototype.getClientRects` or
@@ -63,3 +66,11 @@ if (typeof globalThis.requestAnimationFrame === 'undefined') {
   globalThis.requestAnimationFrame = () => 0;
   globalThis.cancelAnimationFrame = () => {};
 }
+
+// Preact's after-paint work (effects, and since Preact 11 unmount cleanups) still queued when a
+// file ends is cancelled here — this setup's afterAll runs last — so its timer cannot fire after
+// jsdom is torn down and fail a green run with "document is not defined".
+// See tests/support/preactEffects.ts.
+
+trackPreactEffects();
+afterAll(cancelPreactEffects);
