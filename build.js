@@ -24,8 +24,9 @@ function consoleBaseCss() {
   return segments.sort((a, b) => a.n - b.n).map((s) => s.seg).join('');
 }
 // The developer build (`npm run build:dev`, `npm run dev:agent`): __DEV_AGENT__ turns on the
-// popup's Fabry agent picker (src/agent/devAgent.ts), and the local agent's origin is added to
-// dist/manifest.json's host_permissions so the Console may call it. The Web Store build never
+// popup's Fabry agent picker and the toolbar's DEV badge (src/agent/devAgent.ts), the local
+// agent's origin is added to dist/manifest.json's host_permissions so the Console may call it,
+// and the name gets a " (dev)" suffix. The Web Store build never
 // passes --dev, so minification strips the picker and the dev agent URLs entirely.
 // Exported for tests/dev-agent.test.ts and tests/dev-agent-bundle.test.ts.
 function buildFlags(argv) {
@@ -33,6 +34,8 @@ function buildFlags(argv) {
   return {
     define: { __DEV_AGENT__: dev ? 'true' : 'false' },
     hostPermissions: dev ? ['http://localhost:4111/*'] : [],
+    // "Rossum SA extension (dev)" in chrome://extensions, the toolbar tooltip and the menu.
+    nameSuffix: dev ? ' (dev)' : '',
   };
 }
 module.exports = { CONSOLE_GLOBAL_PARTS, consoleBaseCss, buildFlags };
@@ -60,6 +63,8 @@ const manifest = JSON.parse(readFileSync('manifest.json', 'utf8'));
 manifest.version = chromeVersion;
 manifest.version_name = gitHash;
 manifest.host_permissions = [...manifest.host_permissions, ...flags.hostPermissions];
+manifest.name += flags.nameSuffix;
+manifest.action.default_title += flags.nameSuffix;
 writeFileSync('dist/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
 
 cpSync('icons', 'dist/icons', { recursive: true });

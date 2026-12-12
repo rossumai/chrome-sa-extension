@@ -1,12 +1,13 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'module';
-import { devAgentBase, devAgentLabel, DEV_AGENT_KEY } from '../src/agent/devAgent.js';
+import { devAgentBase, devAgentLabel, DEV_AGENT_KEY, markDevBuild } from '../src/agent/devAgent.js';
 
 // build.js returns before building when it is required, so this reads buildFlags and builds nothing.
 const { buildFlags } = createRequire(import.meta.url)('../build.js') as {
   buildFlags: (argv: string[]) => {
     define: { __DEV_AGENT__: 'true' | 'false' };
     hostPermissions: string[];
+    nameSuffix: string;
   };
 };
 
@@ -50,11 +51,26 @@ describe('buildFlags', () => {
     expect(buildFlags(['node', 'build.js'])).toEqual({
       define: { __DEV_AGENT__: 'false' },
       hostPermissions: [],
+      nameSuffix: '',
     }));
 
   it('--dev turns it on and allows the local agent', () =>
     expect(buildFlags(['node', 'build.js', '--dev', '--watch'])).toEqual({
       define: { __DEV_AGENT__: 'true' },
       hostPermissions: ['http://localhost:4111/*'],
+      nameSuffix: ' (dev)',
     }));
+});
+
+describe('markDevBuild', () => {
+  it('puts an orange DEV badge on the toolbar icon', () => {
+    const action = { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() };
+    markDevBuild(action);
+    expect(action.setBadgeText).toHaveBeenCalledWith({ text: 'DEV' });
+    expect(action.setBadgeBackgroundColor).toHaveBeenCalledWith({ color: '#d97706' });
+  });
+
+  it('does nothing without chrome.action (an old Chrome, or a test)', () => {
+    expect(() => markDevBuild(undefined)).not.toThrow();
+  });
 });

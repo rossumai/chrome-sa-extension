@@ -24,6 +24,9 @@ const DEV_STRINGS = [
   'DEV AGENT',
   'Fabry agent (dev build)',
   'Applies when the Console reloads',
+  // The toolbar badge (markDevBuild, called by the worker) and the manifest name suffix.
+  'setBadgeText',
+  '(dev)',
 ];
 
 function walk(dir: string): string[] {
@@ -68,8 +71,8 @@ describe('dev agent build boundary', () => {
         contents: [
           "import Row from './src/popup/components/DevAgentRow.tsx';",
           "import Rail from './src/console/components/Rail.tsx';",
-          "import { devAgentBase, DEV_AGENT_KEY } from './src/agent/devAgent.ts';",
-          '(window as any).keep = [Row, Rail, devAgentBase, DEV_AGENT_KEY];',
+          "import { devAgentBase, DEV_AGENT_KEY, markDevBuild } from './src/agent/devAgent.ts';",
+          '(window as any).keep = [Row, Rail, devAgentBase, DEV_AGENT_KEY, markDevBuild];',
         ].join('\n'),
         resolveDir: ROOT,
         loader: 'tsx',
@@ -88,6 +91,8 @@ describe('dev agent build boundary', () => {
       .filter((f: { path: string }) => f.path.endsWith('.js'))
       .map((f: { text: string }) => f.text)
       .join('\n');
-    expect(DEV_STRINGS.filter((s) => !js.includes(s))).toEqual([]);
+    // '(dev)' is the manifest name suffix, which build.js writes, not code: checked on buildFlags.
+    expect(DEV_STRINGS.filter((s) => s !== '(dev)' && !js.includes(s))).toEqual([]);
+    expect(buildFlags(['node', 'build.js', '--dev'])).toMatchObject({ nameSuffix: ' (dev)' });
   });
 });

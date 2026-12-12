@@ -1,5 +1,6 @@
 import { collect } from '../usage/collect.js';
 import { panelOptionsFor, panelUpdateFor } from '../sidepanel/panelScope.js';
+import { markDevBuild } from '../agent/devAgent.js';
 
 // MV3 service worker. Three jobs.
 //
@@ -78,6 +79,10 @@ const realDeps = {
   uuid: (): string => crypto.randomUUID(),
   now: () => Date.now(),
 };
+
+// A developer build (npm run build:dev) marks its toolbar icon DEV on every worker wake. Gated
+// on the define itself, so the Web Store build drops the call (tests/dev-agent-bundle.test.ts).
+if (__DEV_AGENT__ && typeof chrome !== 'undefined') markDevBuild(chrome.action);
 
 if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((msg, sender) => {

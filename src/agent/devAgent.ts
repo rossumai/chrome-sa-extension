@@ -46,3 +46,15 @@ export function devAgentLabel(choice: unknown): string | null {
   }
   return null;
 }
+
+/** The parts of chrome.action that markDevBuild uses. */
+type BadgeAction = Pick<typeof chrome.action, 'setBadgeText' | 'setBadgeBackgroundColor'>;
+
+/** A developer build's orange DEV badge on the toolbar icon, so it is never mistaken for the
+ *  Web Store install. The worker calls it on every wake; a no-op in the Web Store build. */
+export function markDevBuild(action: BadgeAction | undefined): void {
+  if (__DEV_AGENT__ && action) {
+    action.setBadgeText({ text: 'DEV' });
+    action.setBadgeBackgroundColor({ color: '#d97706' });
+  }
+}

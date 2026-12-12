@@ -27,7 +27,9 @@ esbuild bundles ES modules from `src/` into `dist/`. No transpilation, no other 
   `http://localhost:4111/*` to `dist/manifest.json`'s `host_permissions`. It adds the popup's
   **Fabry agent** picker (Production / Local :4111 / Review app MR n, under the Rossum card's
   Developer toggles), which points every Fabry call at a local mr-fabry or an mr-fabry review
-  app on the next Console load, with a DEV AGENT chip on the rail. The URL is built by
+  app on the next Console load, with a DEV AGENT chip on the rail. It also marks itself: an
+  orange **DEV** badge on the toolbar icon (`markDevBuild`, set by the worker) and the name
+  "Rossum SA extension (dev)". The URL is built by
   construction (`src/agent/devAgent.ts`); `X-Rossum-Api-Url` stays the org. The plain build
   defines it false, and `tests/dev-agent-bundle.test.ts` checks the built `dist/` for any dev
   URL, the key, the picker's copy, the chip and their `data-` hooks — so **run `npm run build`,
