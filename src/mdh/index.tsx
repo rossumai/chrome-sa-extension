@@ -98,19 +98,23 @@ async function pollOperations() {
   }
 }
 
-// Resolve Agent API ("Mr. Fabry") availability for the org, caching per-org in
-// sessionStorage so a same-session reload doesn't re-probe. Never throws.
+// Resolve Agent API ("Mr. Fabry") availability for the org, caching a `true` per-org in
+// sessionStorage so a same-session reload doesn't re-probe. A `false` is never cached (nor
+// trusted from an older build's cache): it may be a 429 or a timeout, and caching it would hide
+// the AI input for the rest of the session. Never throws.
 export async function resolveAiAvailability(orgKey: any) {
   const key = `mdhAiAvailable_${orgKey}`;
   let cached = null;
   try {
     cached = sessionStorage.getItem(key);
   } catch {}
-  if (cached === 'true' || cached === 'false') return cached === 'true';
+  if (cached === 'true') return true;
   const available = await probeAgent();
-  try {
-    sessionStorage.setItem(key, String(available));
-  } catch {}
+  if (available) {
+    try {
+      sessionStorage.setItem(key, 'true');
+    } catch {}
+  }
   return available;
 }
 
@@ -134,7 +138,7 @@ export async function initMdh({
   // domain-scoped fallback in scopeSuffix.
   store.orgId.value = await api.getOrgId();
 
-  // AI pipeline input: probe the Agent API's health endpoint without blocking
+  // AI pipeline input: probe the Agent API (an authenticated GET /chats) without blocking
   // boot. A hang or error simply leaves aiAvailable false (the input stays hidden).
   resolveAiAvailability(store.orgId.value || store.domain.value)
     .then((available) => {

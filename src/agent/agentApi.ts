@@ -60,15 +60,21 @@ function agentError(status: number): AgentError {
   return e;
 }
 
-// GET /health — cheap, unauthenticated liveness probe (10s timeout → false).
+// Is the agent usable with THIS session? Asks for one chat with the Rossum token: a 2xx proves
+// the service is up AND this token and org may use it. Not GET /health: it is unauthenticated,
+// so it says nothing about the token, and SRE is putting health endpoints behind an IP
+// allowlist (Data Storage's healthz has answered 403 to everyone since 2026-12-12). Any other
+// answer — 401, 403, 429 (never retried), a throw, the 10s timeout — is false; never throws.
 export async function probeAgent(): Promise<boolean> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 10_000);
   try {
-    const res = await fetch(`${agentBase}/health`, { method: 'GET', signal: ctrl.signal });
-    if (!res.ok) return false;
-    const data = await res.json().catch(() => null);
-    return data?.status === 'healthy';
+    const res = await fetch(`${agentBase}/chats?limit=1&offset=0`, {
+      method: 'GET',
+      headers: authHeaders(),
+      signal: ctrl.signal,
+    });
+    return res.ok;
   } catch {
     return false;
   } finally {

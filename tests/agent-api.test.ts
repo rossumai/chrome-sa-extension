@@ -25,13 +25,41 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// probeAgent proves the agent is usable with an AUTHENTICATED call. /health was unauthenticated,
+// so it said nothing about this token or org, and SRE is putting other services' health endpoints
+// behind the same IP allowlist that made Data Storage's healthz answer 403 (2026-12-12).
 describe('probeAgent', () => {
-  it('true when healthy', async () => {
-    global.fetch = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: async () => ({ status: 'healthy' }) });
+  function route(chatsStatus: number) {
+    return vi.fn(async (url: string) => {
+      if (url.endsWith('/health')) return { ok: false, status: 403, json: async () => null };
+      if (url.includes('/chats'))
+        return { ok: chatsStatus < 300, status: chatsStatus, json: async () => ({ results: [] }) };
+      return { ok: false, status: 404, json: async () => null };
+    });
+  }
+
+  it('is available when GET /chats succeeds, even with /health forbidden', async () => {
+    global.fetch = route(200) as any;
     expect(await agentApi.probeAgent()).toBe(true);
   });
+
+  it('asks for one chat with the Rossum token, never /health', async () => {
+    const fetchMock = route(200);
+    global.fetch = fetchMock as any;
+    await agentApi.probeAgent();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, opts] = fetchMock.mock.calls[0] as any;
+    expect(url).toBe('https://acme.rossum.app/svc/rossum-agent/api/v1/chats?limit=1&offset=0');
+    expect(opts.method ?? 'GET').toBe('GET');
+    expect(opts.headers['X-Rossum-Token']).toBe('tok123');
+    expect(opts.headers['X-Rossum-Api-Url']).toBe('https://acme.rossum.app/api/v1');
+  });
+
+  it.each([401, 403, 429, 500])('is unavailable when GET /chats answers %i', async (s) => {
+    global.fetch = route(s) as any;
+    expect(await agentApi.probeAgent()).toBe(false);
+  });
+
   it('false on error / throw', async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error('net'));
     expect(await agentApi.probeAgent()).toBe(false);
@@ -190,9 +218,9 @@ describe('base URL', () => {
       .fn()
       .mockResolvedValue({ ok: true, json: async () => ({ status: 'healthy' }) });
     global.fetch = fetchMock;
-    await agentApi.probeAgent();
+    await agentApi.listChats();
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'https://acme.rossum.app/svc/rossum-agent/api/v1/health',
+      'https://acme.rossum.app/svc/rossum-agent/api/v1/chats?limit=50&offset=0',
     );
   });
   it('pins X-Rossum-Api-Url to ${domain}/api/v1 (chats are scoped by this exact string)', async () => {
