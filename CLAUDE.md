@@ -22,6 +22,16 @@ esbuild bundles ES modules from `src/` into `dist/`. No transpilation, no other 
 - `npm run build` — clean build into `dist/`; includes the rdc wasm only when its optional
   package is installed (see rdc under Console apps)
 - `npm run dev` — watch mode (JS only; re-run the full build for CSS/HTML changes)
+- `npm run build:dev` / `npm run dev:agent` (watch) — a **developer build**, never released:
+  `build.js --dev` (`buildFlags`) defines `__DEV_AGENT__` true and adds
+  `http://localhost:4111/*` to `dist/manifest.json`'s `host_permissions`. It adds the popup's
+  **Fabry agent** picker (Production / Local :4111 / Review app MR n, under the Rossum card's
+  Developer toggles), which points every Fabry call at a local mr-fabry or an mr-fabry review
+  app on the next Console load, with a DEV AGENT chip on the rail. The URL is built by
+  construction (`src/agent/devAgent.ts`); `X-Rossum-Api-Url` stays the org. The plain build
+  defines it false, and `tests/dev-agent-bundle.test.ts` bundles the real Console and popup both
+  ways to prove the Web Store build ships no dev string — keep every dev URL and the key inside
+  `__DEV_AGENT__`: esbuild does NOT inline the exported `DEV_AGENT_BUILD` across modules.
 - `npm run typecheck` — `tsc --noEmit` for `src/`, then `-p tsconfig.tests.json` for `tests/`.
   Two programs, not one: see TypeScript below for why.
 - `npm test` — Vitest. `tests/dead-code.test.ts` is a repo-hygiene guard, not a behaviour
@@ -370,10 +380,12 @@ opened, because its form, log and a deploy in flight live in component state.
   only callers whose prompt carries all their data send it: the MDH query and verify, MDH
   explain-empty, the Builder's hook and schema assistants, Architect titles and the Audit Log
   summary. The Builder's field and rule assistants write TxScript and stay on `rossum` for its
-  skills. All agents share one chat history. **TODO**: once `sa-extension` gets tools of its
-  own, move every caller to it and stop building the whole context into the prompt (schema
-  fields, samples, audit rows, hook settings). There is **no 👍/👎
-  feedback**: `PUT /feedback`'s `turn_index` addresses the raw stored history while
+  skills. All agents share one chat history. A developer build (`npm run build:dev`) can send
+  every one of these calls to a local mr-fabry or an MR's review app instead (see Build
+  System). **TODO**: once `sa-extension` gets tools of its own, move every caller to it and
+  stop building the whole context into the prompt (schema fields, samples, audit rows, hook
+  settings). There is **no 👍/👎 feedback**:
+  `PUT /feedback`'s `turn_index` addresses the raw stored history while
   `GET /chats` drops text-less tool-only steps, so a thread index mis-targets feedback on any
   tool-using turn (live-confirmed 2026-07-13). The plumbing was kept dormant for a year and
   deleted on 2026-08-20 — restoring it means restoring `chat.sendFeedback`,
@@ -741,6 +753,9 @@ Enforced by tests, not by convention. Do not weaken them.
 - **The one gate** — `experimentalUnlocked`: 5 quick clicks on the popup's version hash, hiding
   the rail apps marked `gated` in `apps.tsx` (Academy, rdc, SFTP), mirrored live via `chrome.storage.onChanged`.
 - **Auth staging** — `consoleAuth_<uuid>`: single-use, 24h TTL, removed on read.
+- **Developer builds only** — `fabryDevAgent` (`{ kind: 'prod' | 'local' | 'review', mr? }`,
+  the popup's Fabry agent picker; read by the Console at boot). A Web Store build neither reads
+  nor writes it.
 - **Global prefs** — `mdhPipelineWidth`, `mdhSidebarWidth`, `mdhUploadsColumnWidths`,
   `mdhOverviewChartsScale`, `mdhResultsView`, `mdhStages*`, `mdhStatsMode`,
   `mdhShowHiddenCollections`, `mdhProvenanceFilter`, `fabrySidebarWidth`,
@@ -1015,6 +1030,7 @@ older ones as history. Currently authoritative per area:
 - **API calls and 429s** — `2026-10-13-api-call-reduction-design.md` (the Inspector request
   scope, Galaxy's abort on 429, the popup's background checks)
 - **SFTP** — `2026-11-20-sftp-console-app-design.md`
+- **Developer build (dev agent)** — `2026-12-12-dev-agent-switch-design.md`
 - **In-app help** — `2026-11-03-app-help-drawer-design.md` (the floating help window: its last section, "Delta, 2026-11-03", replaces the drawer)
 
 ## Localpages divergence
