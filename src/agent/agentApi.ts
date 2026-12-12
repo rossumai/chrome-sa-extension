@@ -50,22 +50,26 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return { 'X-Rossum-Token': rossumToken, 'X-Rossum-Api-Url': rossumApiUrl, ...(extra || {}) };
 }
 
+export const SESSION_EXPIRED =
+  'Session expired. Reopen the Console from a Rossum page to reconnect.';
+
 function agentError(status: number): AgentError {
-  const e = new Error(
-    status === 401
-      ? 'Session expired. Reopen the Console from a Rossum page to reconnect.'
-      : `Agent error ${status}`,
-  ) as AgentError;
+  const e = new Error(status === 401 ? SESSION_EXPIRED : `Agent error ${status}`) as AgentError;
   e.status = status;
   return e;
 }
 
-// Is the agent usable with THIS session? Asks for one chat with the Rossum token: a 2xx proves
-// the service is up AND this token and org may use it. Not GET /health: it is unauthenticated,
-// so it says nothing about the token, and SRE is putting health endpoints behind an IP
-// allowlist (Data Storage's healthz has answered 403 to everyone since 2026-12-12). Any other
-// answer — 401, 403, 429 (never retried), a throw, the 10s timeout — is false; never throws.
-export async function probeAgent(): Promise<boolean> {
+/** What checkAgent learned: usable, a 401 (the user must reconnect), or anything else. */
+export type AgentProbe = 'available' | 'session-expired' | 'unavailable';
+
+// Is the agent usable with THIS session? Asks for one chat with the Rossum token: a 2xx whose
+// body is a chat list proves the service is up AND this token and org may use it — a 200 that
+// is not (a gateway or SPA fallback serving HTML, a login page behind a redirect) is not the
+// agent. Not GET /health: it is unauthenticated, so it says nothing about the token, and SRE is
+// putting health endpoints behind an IP allowlist (Data Storage's healthz has answered 403 to
+// everyone since 2026-12-12). A 401 is 'session-expired'; anything else — 403, 429 (never
+// retried), a throw, the 10s timeout — is 'unavailable'. Never throws.
+export async function checkAgent(): Promise<AgentProbe> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 10_000);
   try {
@@ -74,12 +78,20 @@ export async function probeAgent(): Promise<boolean> {
       headers: authHeaders(),
       signal: ctrl.signal,
     });
-    return res.ok;
+    if (res.status === 401) return 'session-expired';
+    if (!res.ok) return 'unavailable';
+    const data = await res.json().catch(() => null);
+    return Array.isArray(data?.chats) ? 'available' : 'unavailable';
   } catch {
-    return false;
+    return 'unavailable';
   } finally {
     clearTimeout(t);
   }
+}
+
+// The yes/no form, for callers that only show or hide an AI feature.
+export async function probeAgent(): Promise<boolean> {
+  return (await checkAgent()) === 'available';
 }
 
 // POST /chats — new chat session. Chats are read-only by default; write-enablement

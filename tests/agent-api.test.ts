@@ -33,7 +33,11 @@ describe('probeAgent', () => {
     return vi.fn(async (url: string) => {
       if (url.endsWith('/health')) return { ok: false, status: 403, json: async () => null };
       if (url.includes('/chats'))
-        return { ok: chatsStatus < 300, status: chatsStatus, json: async () => ({ results: [] }) };
+        return {
+          ok: chatsStatus < 300,
+          status: chatsStatus,
+          json: async () => ({ chats: [], total: 0 }),
+        };
       return { ok: false, status: 404, json: async () => null };
     });
   }
@@ -63,6 +67,31 @@ describe('probeAgent', () => {
   it('false on error / throw', async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error('net'));
     expect(await agentApi.probeAgent()).toBe(false);
+  });
+
+  // A 200 that is not a chat list (a gateway or SPA fallback serving index.html, a login page
+  // reached through a redirect) is not the agent.
+  it('is unavailable when GET /chats answers 200 with something that is not a chat list', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError('Unexpected token <');
+      },
+    });
+    expect(await agentApi.probeAgent()).toBe(false);
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
+    expect(await agentApi.probeAgent()).toBe(false);
+  });
+
+  // Fabry words a 401 as an expired session, not as the agent being offline.
+  it('checkAgent tells an expired session apart from an unavailable agent', async () => {
+    global.fetch = route(200) as any;
+    expect(await agentApi.checkAgent()).toBe('available');
+    global.fetch = route(401) as any;
+    expect(await agentApi.checkAgent()).toBe('session-expired');
+    global.fetch = route(403) as any;
+    expect(await agentApi.checkAgent()).toBe('unavailable');
   });
 });
 
