@@ -287,3 +287,17 @@ Run: `npm run typecheck && npm test && npm run format:check` → green.
 git add CLAUDE.md docs/superpowers/specs/2026-12-12-dev-agent-switch-design.md docs/superpowers/plans/2026-12-12-dev-agent-switch.md
 git commit -m "docs(dev): document the dev agent build"
 ```
+
+---
+
+## As built (read this before reusing the plan)
+
+- **The gate moved.** Tasks 1–2 gate on an exported `DEV_AGENT_BUILD` constant. That left the
+  picker and the chip in the Web Store build as unreachable code: esbuild inlines an imported
+  constant only AFTER tree-shaking. The code gates on the `__DEV_AGENT__` define itself at every
+  use site, and `DEV_AGENT_BUILD` was removed. Do not reintroduce it (CLAUDE.md, Build System).
+- **The bundle guard reads `dist/`.** `tests/dev-agent-bundle.test.ts` checks the built `dist/`
+  rather than bundling the Console in-test, which starved other test workers. Run
+  `npm run build`, not `build:dev`, before `npm test`.
+- **Added after the plan:** the toolbar's DEV badge and the " (dev)" name (`markDevBuild`,
+  `buildFlags().nameSuffix`).

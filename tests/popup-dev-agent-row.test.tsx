@@ -107,6 +107,30 @@ describe('DevAgentRow', () => {
     });
   });
 
+  it('a stored value that loads late does not overwrite a pick made meanwhile', async () => {
+    let release!: (v: any) => void;
+    (chrome.storage.local.get as any).mockImplementation(() => new Promise((r) => (release = r)));
+    render(<DevAgentRow />, document.body);
+    // Preact runs the load effect after rendering: wait until the read is in flight.
+    await waitFor(() => release);
+    const select = document.body.querySelector<HTMLSelectElement>('[data-dev-agent-row] select')!;
+    choose(select, 'review');
+    release({ fabryDevAgent: { kind: 'local' } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(select.value).toBe('review');
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      fabryDevAgent: { kind: 'review' },
+    });
+  });
+
+  it('is a div, like the other toggle groups, so it keeps their top margin', async () => {
+    // Toggle.module.css's `.toggleGroup:first-of-type { margin-top: 0 }` matched a <section> root —
+    // the first of its type among the card's <div> groups — and the picker sat flush against the
+    // Developer toggles. jsdom has no layout, so this pins the cause, not the 8px.
+    await mount();
+    expect(document.body.querySelector('[data-dev-agent-row]')!.tagName).toBe('DIV');
+  });
+
   it('says a switch applies on the next Console load', async () => {
     await mount();
     expect(document.body.textContent).toContain('Applies when the Console reloads');

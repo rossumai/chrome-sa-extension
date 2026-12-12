@@ -4,7 +4,7 @@
 // else; the Console reads it at boot (src/console/index.tsx) and turns it into an agent URL with
 // devAgentBase, which only ever builds the local or a review-app URL.
 import { h } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { DEV_AGENT_KEY, type DevAgentChoice } from '../../agent/devAgent.js';
 import tg from './Toggle.module.css';
 import styles from './DevAgentRow.module.css';
@@ -23,17 +23,23 @@ function asChoice(raw: any): DevAgentChoice {
 
 export default function DevAgentRow() {
   const [choice, setChoice] = useState<DevAgentChoice>({ kind: 'prod' });
+  // Set by the first save: a stored value that loads after it must not overwrite the user's pick
+  // on screen, or the picker would show one agent while the Console boots on another.
+  const picked = useRef(false);
 
   useEffect(() => {
     chrome.storage.local.get([DEV_AGENT_KEY]).then(
-      (stored) => setChoice(asChoice(stored[DEV_AGENT_KEY])),
+      (stored) => {
+        if (!picked.current) setChoice(asChoice(stored[DEV_AGENT_KEY]));
+      },
       () => {},
     );
   }, []);
 
   const save = (next: DevAgentChoice) => {
+    picked.current = true;
     setChoice(next);
-    chrome.storage.local.set({ [DEV_AGENT_KEY]: next });
+    chrome.storage.local.set({ [DEV_AGENT_KEY]: next }).catch(() => {});
   };
 
   const onKind = (e: Event) => {
@@ -47,7 +53,9 @@ export default function DevAgentRow() {
   };
 
   return (
-    <section data-dev-agent-row class={`${tg.toggleGroup} ${styles.row}`}>
+    // A <div>, like the card's other toggle groups: as a <section> it was the first of its type,
+    // so `.toggleGroup:first-of-type { margin-top: 0 }` took its gap away.
+    <div data-dev-agent-row class={`${tg.toggleGroup} ${styles.row}`}>
       <span class={tg.groupLabel}>Fabry agent (dev build)</span>
       <div class={styles.controls}>
         <select class={styles.select} value={choice.kind} onChange={onKind}>
@@ -72,6 +80,6 @@ export default function DevAgentRow() {
         <span class={styles.hint}>Enter the MR number of the mr-fabry review app.</span>
       )}
       <span class={styles.hint}>Applies when the Console reloads.</span>
-    </section>
+    </div>
   );
 }

@@ -92,3 +92,11 @@ only when the user asks. This doc moves into the repo's `docs/superpowers/specs/
 
 The exact popup row markup and copy, the chip's look, and how `build.js` passes the flag (argv vs
 env).
+
+## As built (delta)
+
+- The chip sits at the foot of the Console's **rail**, not in a header, with a CSS Module class
+  (`Rail.module.css` `.devAgent`), so no hyphenated class is needed.
+- Dev-only code is gated on the `__DEV_AGENT__` define at each use site. An exported constant
+  left the picker in the Web Store build as dead code (see the plan's "As built").
+- Added: an orange **DEV** badge on the toolbar icon and the name "Rossum SA extension (dev)".
