@@ -219,9 +219,13 @@ export async function initMdh({
   );
   if (restoredPipeline) store.pendingPipelineLoad.value = restoredPipeline;
 
+  // The connection is proven by a real, authenticated call — the same collections/list the
+  // sidebar makes — not by Data Storage's healthz: since 2026-12-12 an IP-allowlist in front of
+  // it answers 403 for everyone. Only a 2xx counts; a 401, 403, 429 or timeout is not connected
+  // (a 429 is not retried — reloading the Console tab probes again).
   let connected = false;
   try {
-    await api.healthz();
+    await api.listCollections(null, true);
     connected = true;
   } catch {
     connected = false;

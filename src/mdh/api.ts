@@ -485,10 +485,6 @@ export async function waitForOperation(
   }
 }
 
-export function healthz(): Promise<any> {
-  return get('/api/healthz');
-}
-
 export async function listOperations(limit = 5000): Promise<any> {
   const params = new URLSearchParams({ limit: String(limit) });
   const url = `${baseDomain}/svc/master-data-hub/api/v2/operation/?${params}`;

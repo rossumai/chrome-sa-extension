@@ -67,7 +67,7 @@ export const error = signal<{ message: string } | null>(null);
 export const opNotice = signal<{ message: string; kind: 'info' | 'warning' } | null>(null);
 export { modalContent } from '../ui/Modal.jsx'; // shared modal signal (see src/ui/Modal.jsx)
 // Connection state for the Dataset Management app. null = not yet checked
-// (shell shows a connecting state), true/false after the healthz probe. The
+// (shell shows a connecting state), true/false after initMdh's collections/list probe. The
 // shell passes this to <App connected={...}/>.
 export const connected = signal<boolean | null>(null);
 // Rossum Agent API ("Mr. Fabry") reachable — set from probeAgent() (GET /health)

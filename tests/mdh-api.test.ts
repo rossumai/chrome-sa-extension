@@ -143,14 +143,6 @@ describe('MDH API client', () => {
     }
   });
 
-  it('healthz uses GET (no method override)', async () => {
-    await api.healthz();
-
-    const opts: any = fetchMock.mock.calls[0][1];
-    expect(opts.method).toBeUndefined();
-    expect(fetchMock.mock.calls[0][0]).toContain('/api/healthz');
-  });
-
   it('checkOperationStatus uses GET with operation ID in URL', async () => {
     await api.checkOperationStatus('op-123');
 
