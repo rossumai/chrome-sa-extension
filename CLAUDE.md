@@ -29,9 +29,9 @@ esbuild bundles ES modules from `src/` into `dist/`. No transpilation, no other 
   Developer toggles), which points every Fabry call at a local mr-fabry or an mr-fabry review
   app on the next Console load, with a DEV AGENT chip on the rail. The URL is built by
   construction (`src/agent/devAgent.ts`); `X-Rossum-Api-Url` stays the org. The plain build
-  defines it false, and `tests/dev-agent-bundle.test.ts` bundles the real Console and popup both
-  ways to prove the Web Store build ships none of it (dev URLs, the key, the picker's copy, the
-  chip, their `data-` hooks). **Gate dev-only code on `__DEV_AGENT__` itself at each use
+  defines it false, and `tests/dev-agent-bundle.test.ts` checks the built `dist/` for any dev
+  URL, the key, the picker's copy, the chip and their `data-` hooks — so **run `npm run build`,
+  not `build:dev`, before `npm test`** (it refuses a dev `dist/` by name). **Gate dev-only code on `__DEV_AGENT__` itself at each use
   site**, never on a constant imported from another module: esbuild inlines an imported constant
   only AFTER tree-shaking, so `IMPORTED_FALSE && <X />` still ships X's whole body, unreachable.
 - `npm run typecheck` — `tsc --noEmit` for `src/`, then `-p tsconfig.tests.json` for `tests/`.
