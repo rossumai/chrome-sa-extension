@@ -4,9 +4,11 @@
 import { h, Fragment } from 'preact';
 import { phasePercent, phasesOf, phaseStates, splitVerdict, stopNote } from '../view.js';
 import type { PhaseLog, RunMode } from '../view.js';
-import type { UpgradeItem } from '../upgrade.js';
+import type { Choice, Resolutions, UpgradeItem } from '../upgrade.js';
 import styles from './App.module.css';
 import ctl from '../../ui/controls.module.css';
+import seg from '../../ui/Segmented.module.css';
+import inp from '../../ui/Input.module.css';
 
 export type RunView = {
   mode: RunMode;
@@ -31,6 +33,8 @@ export type RunView = {
     // hooks deployed without client_secret, with their page in the Rossum UI
     needSecret?: { name: string; page: string }[];
   } | null;
+  // an upgrade plan's conflicts can be settled before Upgrade: the admin's choices so far
+  choose?: { resolutions: Resolutions; set: (r: Resolutions) => void };
   log: string;
   // a Coupa check function is still in the org
   probeLeft: boolean;
@@ -57,9 +61,77 @@ const ACTION: Record<UpgradeItem['action'], string> = {
   removed: 'removed from the release',
 };
 
+const show = (v: unknown) => (v === undefined ? 'nothing' : JSON.stringify(v));
+// typed JSON when it parses, else the text as a string
+const parse = (t: string) => {
+  try {
+    return JSON.parse(t);
+  } catch {
+    return t;
+  }
+};
+
+// one conflict's choice: the organization's value (the default), the release's, or one typed in
+function ChoiceRow({
+  item,
+  c,
+  choose,
+}: {
+  item: string;
+  c: Choice;
+  choose: NonNullable<RunView['choose']>;
+}) {
+  const r = choose.resolutions[item]?.[c.path];
+  const pick = !r ? 'org' : r.own !== undefined ? 'own' : 'release';
+  const put = (x?: { value: unknown; own?: string }) => {
+    const { [c.path]: _old, ...rest } = choose.resolutions[item] ?? {};
+    choose.set({
+      ...choose.resolutions,
+      [item]: x ? { ...rest, [c.path]: { org: c.org, ...x } } : rest,
+    });
+  };
+  const seed = c.org !== undefined ? c.org : c.release;
+  const opts: [string, string, () => void][] = [
+    ['org', 'Keep the organization’s', () => put()],
+    ['release', 'Take the release’s', () => put({ value: c.release })],
+    ['own', 'Own value', () => put({ value: seed, own: show(seed) })],
+  ];
+  return (
+    <div class={styles.choice} data-choice={c.path}>
+      <div class={seg.root} role="group" aria-label={`Value of ${c.path}`}>
+        {opts.map(([k, label, on]) => (
+          <button
+            type="button"
+            class={seg.opt + (pick === k ? ' ' + seg.on : '')}
+            aria-pressed={pick === k}
+            data-pick={k}
+            title={k === 'org' ? show(c.org) : k === 'release' ? show(c.release) : undefined}
+            onClick={on}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {pick === 'own' && (
+        <input
+          class={inp.input}
+          value={r!.own}
+          aria-label={`Own value of ${c.path} (JSON)`}
+          onInput={(e) => {
+            const t = (e.target as HTMLInputElement).value;
+            put({ value: parse(t), own: t });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 // the objects an upgrade changes or reports; unchanged ones only as a count
-function UpgradeList({ items }: { items: UpgradeItem[] }) {
-  const shown = items.filter((i) => i.action !== 'same' || i.conflicts.length || i.removed.length);
+function UpgradeList({ items, choose }: { items: UpgradeItem[]; choose?: RunView['choose'] }) {
+  const shown = items.filter(
+    (i) => i.action !== 'same' || i.conflicts.length || i.removed.length || i.resolved?.length,
+  );
   const same = items.length - shown.length;
   return (
     <div class={styles.issues} data-upgrade>
@@ -76,14 +148,28 @@ function UpgradeList({ items }: { items: UpgradeItem[] }) {
           <span>
             <b>{ACTION[i.action]}</b> {i.type} {i.name}
             {!!i.fields.length && ` · ${i.fields.join(', ')}`}
-            {!!(i.conflicts.length + i.removed.length) && (
-              <details>
+            {!!(i.conflicts.length + i.removed.length + (i.resolved?.length ?? 0)) && (
+              <details open={!!choose && !!i.conflicts.length}>
                 <summary>
-                  {i.conflicts.length} conflicts, kept as in the organization
-                  {i.removed.length ? ` · ${i.removed.length} parts removed from the release` : ''}
+                  {[
+                    i.conflicts.length &&
+                      `${i.conflicts.length} ${i.conflicts.length === 1 ? 'conflict' : 'conflicts'}, kept as in the organization${choose ? ' unless you choose' : ''}`,
+                    i.resolved?.length && `${i.resolved.length} set as chosen`,
+                    i.removed.length && `${i.removed.length} parts removed from the release`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </summary>
                 <ul>
-                  {i.conflicts.map((x) => (
+                  {i.conflicts.map((x, n) => (
+                    <li>
+                      {x}
+                      {choose && i.choices?.[n] && (
+                        <ChoiceRow item={i.key} c={i.choices[n]} choose={choose} />
+                      )}
+                    </li>
+                  ))}
+                  {i.resolved?.map((x) => (
                     <li>{x}</li>
                   ))}
                   {i.removed.map((x) => (
@@ -171,7 +257,7 @@ export default function RunResult({ run }: { run: RunView }) {
           </div>
         </div>
       )}
-      {o?.upgrade && <UpgradeList items={o.upgrade} />}
+      {o?.upgrade && <UpgradeList items={o.upgrade} choose={run.choose} />}
       {!!o?.needSecret?.length && (
         <div class={styles.issues} data-need-secret>
           <div class={styles.groupHead}>

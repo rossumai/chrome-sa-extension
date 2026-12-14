@@ -114,7 +114,28 @@ const firstDiff = (a: any, c: any, p = ''): [string, unknown, unknown] => {
   return [p, a, c];
 };
 
-type Notes = { conflicts: string[]; removed: string[] };
+// a conflict's whole value on each side, for the admin to choose between
+export type Choice = { path: string; release: unknown; org: unknown };
+// the admin's choice for a conflict path: `value` replaces the org's `org`, if the org still has it
+export type Pick = (path: string, org: unknown) => { value: unknown } | undefined;
+type Notes = {
+  conflicts: string[];
+  choices: Choice[];
+  resolved: string[];
+  removed: string[];
+  pick?: Pick;
+};
+
+// a conflict: the admin's choice when there is one, else listed and the org's value kept
+function conflict(out: Notes, path: string, text: string, n: unknown, l: unknown) {
+  const r = out.pick?.(path, l);
+  if (r) {
+    out.resolved.push(`${path}: set to ${short(r.value)}, as chosen (${text})`);
+    return r;
+  }
+  out.conflicts.push(text);
+  out.choices.push({ path, release: n, org: l });
+}
 
 // the merged value for the org; conflicts and parts the release removed go to notes
 function merge(b: any, n: any, l: any, path: string, out: Notes): any {
@@ -122,10 +143,14 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
   if (b === undefined) {
     // set for the first time by this release
     if (l === undefined) return n;
-    out.conflicts.push(
+    const r = conflict(
+      out,
+      path,
       `${path}: new in the release as ${short(n)}, the organization has ${short(l)}`,
+      n,
+      l,
     );
-    return l;
+    return r ? r.value : l;
   }
   if (n === undefined) return l; // dropped by the release: a PATCH cannot drop a key, it stays
   if (isObj(b) && isObj(n) && isObj(l)) {
@@ -156,8 +181,16 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
         // new in the release: after its predecessor there, else at the end
         const prev = i ? r.findIndex((x) => x[k] === n[i - 1][k]) : -1;
         r.splice(prev >= 0 ? prev + 1 : r.length, 0, ni);
-      } else if (!eq(bi, ni))
-        out.conflicts.push(`${p}: changed by the release, removed in the organization`);
+      } else if (!eq(bi, ni)) {
+        const c = conflict(
+          out,
+          p,
+          `${p}: changed by the release, removed in the organization`,
+          ni,
+          undefined,
+        );
+        if (c && c.value !== undefined) r.push(c.value);
+      }
     });
     for (const bi of b)
       if (!by(n, bi[k]) && by(l, bi[k])) out.removed.push(`${path}[${k}=${bi[k]}]`);
@@ -172,26 +205,31 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
   // name the first place each side changed, not the whole value: long values share their start
   const [rp, rb, rn] = firstDiff(b, n),
     [lp, , lv] = firstDiff(b, l);
-  out.conflicts.push(
+  const r = conflict(
+    out,
+    path,
     rp === lp
       ? `${path}${rp}: release ${short(rb)} -> ${short(rn)}, the organization has ${short(lv)}`
       : `${path}${rp}: release ${short(rb)} -> ${short(rn)}; ${path}${lp}: the organization has ${short(lv)}`,
+    n,
+    l,
   );
-  return l;
+  return r ? r.value : l;
 }
 
 // written by the API only, never compared or sent
 const SKIP = new Set(['secrets']);
 
 // a PATCH body with the top-level keys the merge changes
-export function merge3(base: any, neu: any, live: any) {
-  const notes: Notes = { conflicts: [], removed: [] };
+export function merge3(base: any, neu: any, live: any, pick?: Pick) {
+  const notes: Notes = { conflicts: [], choices: [], resolved: [], removed: [], pick };
   const patch: Record<string, unknown> = {};
   for (const k of new Set([...Object.keys(base), ...Object.keys(neu)])) {
     if (SKIP.has(k)) continue;
     const v = merge(base[k], neu[k], live[k], k, notes);
     if (v !== undefined && !eq(v, live[k])) patch[k] = v;
   }
+  delete notes.pick;
   return { patch, ...notes };
 }
 
@@ -203,8 +241,19 @@ export type UpgradeItem = {
   url?: string;
   fields: string[];
   conflicts: string[];
+  // one per conflict, in the same order
+  choices?: Choice[];
+  // conflicts settled by the admin's choice
+  resolved?: string[];
   removed: string[];
 };
+
+// the admin's choices, per item key and conflict path: the org value they saw and what replaces it
+// (`own` is the text typed for an own value, kept for the input)
+export type Resolutions = Record<
+  string,
+  Record<string, { org: unknown; value: unknown; own?: string }>
+>;
 
 // an op's body with the fields its patches set, as the org holds the object once deployed
 const withPatches = (op: any, patches: any[] = []) =>
@@ -282,6 +331,7 @@ async function diff(
       url: ref.url,
       fields,
       conflicts: m.conflicts,
+      choices: m.choices,
       removed: m.removed,
     });
   }
@@ -327,6 +377,7 @@ export async function upgradeCib(
     tokenOwnerUsername,
     run,
     apply = false,
+    resolutions = {},
     onEvent = () => {},
     onProgress = () => {},
   }: {
@@ -339,6 +390,7 @@ export async function upgradeCib(
     tokenOwnerUsername?: string;
     run: string;
     apply?: boolean;
+    resolutions?: Resolutions;
     onEvent?: (line: string) => void;
     onProgress?: (p: Progress) => void;
   },
@@ -455,6 +507,10 @@ export async function upgradeCib(
       resolve(baseOf.get(it.key).body, { org, owner: ownerUrl, idmap: install.idmap }),
       resolve((byKey.get(it.key) as any).body, { org, owner: ownerUrl, idmap: full }),
       live.data,
+      (path, org) => {
+        const r = resolutions[it.key]?.[path];
+        return r && eq(r.org, org) ? { value: r.value } : undefined;
+      },
     );
     const fields = Object.keys(m.patch);
     if (fields.length) {
@@ -470,6 +526,8 @@ export async function upgradeCib(
       action: fields.length ? 'update' : 'same',
       fields,
       conflicts: m.conflicts,
+      choices: m.choices,
+      resolved: m.resolved,
       removed: m.removed,
     });
     onProgress({
@@ -497,6 +555,7 @@ export async function upgradeCib(
         patches: p.patches,
         idmap: full,
         conflicts: final.flatMap((i) => i.conflicts.map((x) => `${i.key} ${x}`)),
+        resolved: final.flatMap((i) => (i.resolved ?? []).map((x) => `${i.key} ${x}`)),
         ...(secretless && { secretGiven: false }),
       },
     },

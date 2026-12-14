@@ -873,3 +873,18 @@
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
+
+/* one upgrade conflict's choice: organization / release / own value */
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+
+.choice input {
+  flex: 1;
+  min-width: 160px;
+  font-family: var(--font-mono);
+}

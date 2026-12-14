@@ -23,13 +23,41 @@ const COUPA = { baseUrl: 'acme-test.coupahost.com', clientId: 'CID', clientSecre
 
 test('merge3: a release change is taken where the org still has the base value', () => {
   const r = merge3({ a: 1, b: 1 }, { a: 2, b: 1 }, { a: 1, b: 1, x: 'server' });
-  assert.deepEqual(r, { patch: { a: 2 }, conflicts: [], removed: [] });
+  assert.deepEqual(r, { patch: { a: 2 }, conflicts: [], choices: [], resolved: [], removed: [] });
 });
 
 test('merge3: a field both changed is a conflict and keeps the org value', () => {
   const r = merge3({ a: 1 }, { a: 2 }, { a: 3 });
   assert.deepEqual(r.patch, {});
   assert.match(r.conflicts[0], /^a: release 1 -> 2, the organization has 3/);
+});
+
+test('merge3: each conflict offers both whole values, and a pick replaces the org value', () => {
+  const r = merge3({ a: 1, n: { x: 1 } }, { a: 2, n: { x: 2 } }, { a: 3, n: { x: 3 } });
+  assert.deepEqual(r.choices, [
+    { path: 'a', release: 2, org: 3 },
+    { path: 'n.x', release: 2, org: 3 },
+  ]);
+  const p = merge3({ a: 1, n: { x: 1 } }, { a: 2, n: { x: 2 } }, { a: 3, n: { x: 3 } }, (path) =>
+    path === 'n.x' ? { value: 7 } : undefined,
+  );
+  assert.deepEqual(p.patch, { n: { x: 7 } });
+  assert.equal(p.conflicts.length, 1);
+  assert.match(p.resolved[0], /^n\.x: set to 7, as chosen/);
+});
+
+test('merge3: an entry the org removed comes back when the release value is picked', () => {
+  const b = { l: [{ id: 'a', v: 1 }] },
+    n = { l: [{ id: 'a', v: 2 }] },
+    o = { l: [{ id: 'b', v: 0 }] };
+  assert.equal(merge3(b, n, o).choices[0].path, 'l[id=a]');
+  const p = merge3(b, n, o, () => ({ value: n.l[0] }));
+  assert.deepEqual(p.patch, {
+    l: [
+      { id: 'b', v: 0 },
+      { id: 'a', v: 2 },
+    ],
+  });
 });
 
 test('merge3: nested objects merge key by key, the org additions stay', () => {
@@ -221,6 +249,38 @@ test('a customer edit to a field the release changes is a conflict and survives 
   assert.equal(obj[field], 'customer value');
   const rec = f.ds.find((d) => d.doc.run === 'up')!.doc;
   assert.ok(rec.conflicts.some((x: string) => x.startsWith(`${it.key} ${field}`)));
+});
+
+test('a conflict settled before Upgrade takes the chosen value, unless the org moved since', async () => {
+  // the customer edits the field the release changes; the check offers it; then `pick`
+  const run = async (after: (o: any) => void, value?: unknown) => {
+    const { f, c } = await setup();
+    const install = (await findInstall(c))!;
+    const it = (await upgradeCib(c, opts(install))).items.find((i) => i.action === 'update')!;
+    const obj = (f.db as any)[it.type].find((h: any) => h.url === it.url);
+    obj[it.fields[0]] = 'customer value';
+    const ch = (await upgradeCib(c, opts(install))).items.find((i) => i.key === it.key)!
+      .choices![0];
+    after(obj);
+    const resolutions = { [it.key]: { [ch.path]: { org: ch.org, value: value ?? ch.release } } };
+    const done = await upgradeCib(c, opts(install, { apply: true, resolutions }));
+    const rec = f.ds.find((d) => d.doc.run === 'up')!.doc;
+    return { ch, obj: obj[it.fields[0]], item: done.items.find((i) => i.key === it.key)!, rec, it };
+  };
+  const took = await run(() => {});
+  assert.deepEqual(took.obj, took.ch.release);
+  assert.equal(took.item.conflicts.length, 0);
+  assert.equal(took.item.resolved!.length, 1);
+  assert.ok(took.rec.resolved.some((x: string) => x.startsWith(`${took.it.key} ${took.ch.path}`)));
+
+  const own = await run(() => {}, 'own');
+  assert.equal(own.obj, 'own');
+
+  const moved = await run(
+    (o) => (o[Object.keys(o).find((k) => o[k] === 'customer value')!] = 'edited again'),
+  );
+  assert.equal(moved.obj, 'edited again');
+  assert.equal(moved.item.conflicts.length, 1);
 });
 
 test('an object new in the release is created; one gone from it is only reported', async () => {
