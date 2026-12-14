@@ -12,6 +12,8 @@ import { configurePlan, findUser, hooksNeedingSecret, invokeImports, preflight }
 export type Install = {
   release: string;
   ops: any[];
+  // fields set after every create (engine training_queues), keyed like the ops
+  patches?: any[];
   idmap: Record<string, { id: number; url: string; type: string }>;
   // true: from a complete deploy's record; false: the admin named the release
   recorded: boolean;
@@ -21,7 +23,9 @@ export type Install = {
 export async function findInstall(c: Client): Promise<Install | null> {
   const docs = await c.ds('find', { query: { kind: 'plan', complete: true } });
   const [d] = docs.sort((a: any, b: any) => (b.completed ?? 0) - (a.completed ?? 0));
-  return d ? { release: d.release, ops: d.ops, idmap: d.idmap, recorded: true } : null;
+  return d
+    ? { release: d.release, ops: d.ops, patches: d.patches, idmap: d.idmap, recorded: true }
+    : null;
 }
 
 const refsIn = (v: unknown) =>
@@ -97,6 +101,19 @@ const short = (v: unknown) => {
   return s.length > 80 ? `${s.slice(0, 77)}...` : s;
 };
 
+// the path below a value where two versions first differ, with both values there ('' at the top)
+const firstDiff = (a: any, c: any, p = ''): [string, unknown, unknown] => {
+  if ((isObj(a) && isObj(c)) || (Array.isArray(a) && Array.isArray(c) && a.length === c.length))
+    for (const k of new Set([...Object.keys(a), ...Object.keys(c)]))
+      if (!eq((a as any)[k], (c as any)[k]))
+        return firstDiff(
+          (a as any)[k],
+          (c as any)[k],
+          Array.isArray(a) ? `${p}[${k}]` : `${p}.${k}`,
+        );
+  return [p, a, c];
+};
+
 type Notes = { conflicts: string[]; removed: string[] };
 
 // the merged value for the org; conflicts and parts the release removed go to notes
@@ -152,8 +169,13 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
     return [...l.filter((x) => n.includes(x) || !b.includes(x)), ...add];
   }
   if (eq(l, b)) return n;
+  // name the first place each side changed, not the whole value: long values share their start
+  const [rp, rb, rn] = firstDiff(b, n),
+    [lp, , lv] = firstDiff(b, l);
   out.conflicts.push(
-    `${path}: release ${short(b)} -> ${short(n)}, the organization has ${short(l)}`,
+    rp === lp
+      ? `${path}${rp}: release ${short(rb)} -> ${short(rn)}, the organization has ${short(lv)}`
+      : `${path}${rp}: release ${short(rb)} -> ${short(rn)}; ${path}${lp}: the organization has ${short(lv)}`,
   );
   return l;
 }
@@ -184,8 +206,15 @@ export type UpgradeItem = {
   removed: string[];
 };
 
+// an op's body with the fields its patches set, as the org holds the object once deployed
+const withPatches = (op: any, patches: any[] = []) =>
+  op && {
+    ...op,
+    body: Object.assign({}, op.body, ...patches.filter((x) => x.key === op.key).map((x) => x.body)),
+  };
+
 // each op of the new release with the op of the install it continues (same key, else type + name)
-function pairs(install: Install, ops: any[]) {
+function pairs(install: Install, ops: any[], patches: any[] = []) {
   const byKey = new Map(install.ops.map((o) => [o.key, o]));
   const byName = new Map(install.ops.map((o) => [`${o.type}|${o.body.name}`, o]));
   const used = new Set<string>();
@@ -197,7 +226,14 @@ function pairs(install: Install, ops: any[]) {
     if (b) used.add(b.key);
     return { op, base: b as any };
   });
-  return { out, gone: install.ops.filter((o) => !used.has(o.key)) };
+  // existing objects merge their patches too (a created one gets them from the deploy engine)
+  return {
+    out: out.map(({ op, base }) => ({
+      op: withPatches(op, patches),
+      base: withPatches(base, install.patches),
+    })),
+    gone: install.ops.filter((o) => !used.has(o.key)),
+  };
 }
 
 // read-only: what an upgrade would do, object by object
@@ -205,9 +241,10 @@ async function diff(
   c: Client,
   install: Install,
   ops: any[],
+  patches: any[],
   ctx0: { org: string; owner?: string },
 ) {
-  const { out, gone } = pairs(install, ops);
+  const { out, gone } = pairs(install, ops, patches);
   // the new release's keys -> the install's objects
   const idmap: Install['idmap'] = {};
   for (const { op, base } of out)
@@ -329,7 +366,7 @@ export async function upgradeCib(
     ? (await findUser(c, tokenOwnerUsername))?.url
     : (await c.call('GET', 'auth/user')).data?.url;
   onProgress({ phase: 'checks', done: 0, total: 1, detail: 'reading the installed objects' });
-  const { items, idmap } = await diff(c, install, p.ops, { org, owner: ownerUrl });
+  const { items, idmap } = await diff(c, install, p.ops, p.patches ?? [], { org, owner: ownerUrl });
   const created = new Set(items.filter((i) => i.action === 'create').map((i) => i.key));
   const createOps = p.ops.filter((o: any) => created.has(o.key));
   const createPatches = (p.patches ?? []).filter((x: any) => created.has(x.key));
@@ -406,8 +443,8 @@ export async function upgradeCib(
     onProgress,
   });
   // every update re-read and re-merged now: an edit made since the check becomes a conflict
-  const byKey = new Map(p.ops.map((o: any) => [o.key, o]));
-  const { out } = pairs(install, p.ops);
+  const { out } = pairs(install, p.ops, p.patches ?? []);
+  const byKey = new Map(out.map(({ op }) => [op.key, op]));
   const baseOf = new Map(out.map(({ op, base }) => [op.key, base]));
   const todo = items.filter((i) => i.action === 'update' || i.action === 'same');
   const final: UpgradeItem[] = items.filter((i) => !todo.includes(i));
@@ -528,9 +565,9 @@ export async function installFromOrg(
   }: { region: string; orgId: number; coupa: { baseUrl: string; clientId: string } },
 ) {
   const conf = (k: { baseUrl: string; clientId: string }) =>
-    configurePlan(r.plan, { coupa: { ...k, clientSecret: '' }, region, hooksCsv: r.hooksCsv }).ops;
+    configurePlan(r.plan, { coupa: { ...k, clientSecret: '' }, region, hooksCsv: r.hooksCsv });
   // names do not depend on the Coupa values, so the first pass finds the same objects
-  const found = await installFromRelease(c, r.tag, conf({ baseUrl: '', clientId: '' }), orgId);
+  const found = await installFromRelease(c, r.tag, conf({ baseUrl: '', clientId: '' }).ops, orgId);
   const org = coupa.baseUrl && coupa.clientId ? null : await coupaFromOrg(c, found.idmap);
   const k = {
     baseUrl: coupa.baseUrl || org?.baseUrl || '',
@@ -540,7 +577,12 @@ export async function installFromOrg(
     throw new Error(
       'the Coupa URL and client ID are neither in step 2 nor in the organization’s CIB schemas; enter them in step 2',
     );
-  return { install: { ...found, ops: conf(k) } as Install, coupa: k, fromOrg: !!org };
+  const plan = conf(k);
+  return {
+    install: { ...found, ops: plan.ops, patches: plan.patches } as Install,
+    coupa: k,
+    fromOrg: !!org,
+  };
 }
 
 // how much of a release the org does not hold: per key the release sets, 1 when the live value

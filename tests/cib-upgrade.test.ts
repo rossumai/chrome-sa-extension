@@ -113,11 +113,28 @@ test('merge3: a list whose labels repeat stays one value', () => {
     { x: [e('a', 9)] },
   );
   assert.deepEqual(r.patch, {});
-  assert.match(r.conflicts[0], /^x: release/);
+  assert.match(r.conflicts[0], /^x\[1\]\.v: release 2 -> 3; x: the organization has/);
+});
+
+test('merge3: a conflict in a long value names where each side changed it', () => {
+  const v = (x: number, y: number) => ({ c: [{ name: 'n', long: 'p'.repeat(200), x, y }] });
+  const r = merge3(v(1, 1), v(2, 1), v(1, 2));
+  assert.deepEqual(r.conflicts, ['c[0].x: release 1 -> 2; c[0].y: the organization has 2']);
 });
 
 test('merge3: secrets are never compared or sent', () => {
   assert.deepEqual(merge3({ secrets: 1 }, { secrets: 2 }, {}).patch, {});
+});
+
+test('a Data Storage regex reads back as the $regex the record was written with', async () => {
+  const stored = {
+    a: { $regularExpression: { pattern: '^x$', options: 'i' } },
+    b: [{ $regularExpression: { pattern: '[0-9]', options: '' } }],
+  };
+  const fetch = (async () =>
+    new Response(JSON.stringify({ result: [stored] }), { status: 200 })) as typeof globalThis.fetch;
+  const [d] = await makeClient('https://x.rossum.app', 't', fetch).ds('find', {});
+  assert.deepEqual(d, { a: { $regex: '^x$', $options: 'i' }, b: [{ $regex: '[0-9]' }] });
 });
 
 // --- against the fake API, with the real releases ---------------------------------------------------
@@ -234,6 +251,20 @@ test('an object new in the release is created; one gone from it is only reported
     [goneName],
   );
   assert.ok(f.db.rules.some((x) => x.name === goneName));
+});
+
+test("an existing engine's training queues follow the release, as its patches set them", async () => {
+  const { f, c } = await setup();
+  const install = (await findInstall(c))!;
+  const plan = structuredClone(NEW.plan);
+  const p = plan.patches.find((x: any) => x.body.training_queues?.length > 1);
+  const dropped = p.body.training_queues.pop();
+  const r = await upgradeCib(c, opts(install, { plan, apply: true }));
+  assert.equal(r.status, 'done');
+  const item = r.items.find((i) => i.key === p.key)!;
+  assert.deepEqual(item.fields, ['training_queues']);
+  const engine = f.db.engines.find((e) => e.url === item.url)!;
+  assert.ok(!engine.training_queues.includes(install.idmap[dropped.slice(5)].url));
 });
 
 test('no install record: the named release is found in the org by name and used as the base', async () => {

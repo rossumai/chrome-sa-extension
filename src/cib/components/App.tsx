@@ -279,6 +279,7 @@ export default function App({ connected }: { connected: boolean | null }) {
     setCanUpgrade(false);
     setRunError('');
     setRunFailed(false);
+    setLog(''); // each run's log starts empty: an Upgrade after its Check repeated the check's lines
     setProg(null);
     setPhases(NO_PHASES);
     setMode(m);

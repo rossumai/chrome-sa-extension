@@ -19,6 +19,18 @@ type Sleep = (s: number) => unknown;
 
 // 429: the API did not process the request, so it is safe to send again (also a POST);
 // wait Retry-After seconds when given, else 1, 2, 4, 8, 16 s (seen on a test org, 2026-10-19: ~2 creates/s)
+// Data Storage is MongoDB: a stored {"$regex": p, "$options": o} (an MDH hook's query) becomes a BSON
+// regex and is read back as {"$regularExpression": {pattern, options}}, so a checkpoint or install
+// record would no longer equal the release or the org. Read it back as it was written.
+const fromBson = (v: any): any => {
+  if (Array.isArray(v)) return v.map(fromBson);
+  if (!v || typeof v !== 'object') return v;
+  const re = v.$regularExpression;
+  if (re && Object.keys(v).length === 1)
+    return { $regex: re.pattern, ...(re.options && { $options: re.options }) };
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fromBson(x)]));
+};
+
 export function makeClient(
   base: string,
   token: string,
@@ -56,7 +68,7 @@ export function makeClient(
     });
     if (r.status !== 200)
       throw new Error(`data storage ${op} -> ${r.status} ${JSON.stringify(r.data)}`);
-    return r.data.result;
+    return fromBson(r.data.result);
   };
   // every page of a list (pagination.next is a cursor url on the real API)
   const list = async (type: string, query = '') => {
