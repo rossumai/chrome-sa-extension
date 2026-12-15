@@ -221,7 +221,7 @@ export async function initMdh({
 
   let connected = false;
   try {
-    await api.healthz();
+    await api.listCollections(null, true);
     connected = true;
   } catch {
     connected = false;

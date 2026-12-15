@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 vi.mock('../src/mdh/api.js', () => ({
   init: vi.fn(),
   getOrgId: vi.fn(() => Promise.resolve(1)),
-  healthz: vi.fn(() => Promise.resolve()),
+  listCollections: vi.fn(() => Promise.resolve([])),
 }));
 vi.mock('../src/agent/agentApi.js', () => ({
   init: vi.fn(),
@@ -13,6 +13,7 @@ vi.mock('../src/agent/agentApi.js', () => ({
 }));
 
 import { initMdh } from '../src/mdh/index.jsx';
+import * as api from '../src/mdh/api.js';
 import * as store from '../src/mdh/store.js';
 import { activeApp } from '../src/console/store.js';
 
@@ -75,5 +76,14 @@ describe('initMdh per-tab navigation state', () => {
     await flush();
     expect(JSON.parse(sessionStorage.getItem('mdhSelectedCollection')!)).toBe('C');
     expect(data.mdhSelectedCollection).toBe('C');
+  });
+});
+
+describe('initMdh connection probe', () => {
+  it('counts an org with no collections as connected', async () => {
+    stubStorage();
+    vi.mocked(api.listCollections).mockResolvedValueOnce([]);
+    await initMdh();
+    expect(store.connected.value).toBe(true);
   });
 });

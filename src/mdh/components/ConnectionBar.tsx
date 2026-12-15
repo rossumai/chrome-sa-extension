@@ -38,7 +38,7 @@ export default function ConnectionBar({ connected }: { connected: boolean | null
     return (
       <div class={cb.bar}>
         <span class={`${cb.dot} ${cb.error}`}></span> Not connected — open a Rossum page and click
-        Data Storage in the extension popup
+        Rossum Console in the extension popup
       </div>
     );
   }

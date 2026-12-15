@@ -99,7 +99,7 @@ async function post(
   clearTimeout(timer);
   if (res.status === 401) {
     throw apiError(
-      'Session expired. Open a Rossum page and click Data Storage again to reconnect.',
+      'Session expired. Open a Rossum page and click Rossum Console in the extension popup to reconnect.',
       401,
     );
   }
@@ -151,7 +151,7 @@ async function get(path: string, { signal: externalSignal }: RequestOpts = {}): 
   clearTimeout(timer);
   if (res.status === 401) {
     throw apiError(
-      'Session expired. Open a Rossum page and click Data Storage again to reconnect.',
+      'Session expired. Open a Rossum page and click Rossum Console in the extension popup to reconnect.',
       401,
     );
   }
@@ -197,7 +197,7 @@ async function mdhRequest(
   clearTimeout(timer);
   if (res.status === 401) {
     throw apiError(
-      'Session expired. Open a Rossum page and click Data Storage again to reconnect.',
+      'Session expired. Open a Rossum page and click Rossum Console in the extension popup to reconnect.',
       401,
     );
   }
@@ -485,10 +485,6 @@ export async function waitForOperation(
   }
 }
 
-export function healthz(): Promise<any> {
-  return get('/api/healthz');
-}
-
 export async function listOperations(limit = 5000): Promise<any> {
   const params = new URLSearchParams({ limit: String(limit) });
   const url = `${baseDomain}/svc/master-data-hub/api/v2/operation/?${params}`;
@@ -508,7 +504,7 @@ export async function listOperations(limit = 5000): Promise<any> {
   clearTimeout(timer);
   if (res.status === 401) {
     throw new Error(
-      'Session expired. Open a Rossum page and click Data Storage again to reconnect.',
+      'Session expired. Open a Rossum page and click Rossum Console in the extension popup to reconnect.',
     );
   }
   const data = await res.json().catch(() => null);
@@ -558,7 +554,7 @@ async function dmWrite(
   clearTimeout(timer);
   if (res.status === 401)
     throw apiError(
-      'Session expired. Open a Rossum page and click Data Storage again to reconnect.',
+      'Session expired. Open a Rossum page and click Rossum Console in the extension popup to reconnect.',
       401,
     );
   const data = await res.json().catch(() => null);
