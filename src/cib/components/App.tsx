@@ -282,7 +282,7 @@ export default function App({ connected }: { connected: boolean | null }) {
     setCanUpgrade(false);
     setRunError('');
     setRunFailed(false);
-    setLog(''); // each run's log starts empty: an Upgrade after its Check repeated the check's lines
+    if (m === 'upgrade') setLog(''); // an Upgrade after its Check repeated the check's lines
     setProg(null);
     setPhases(NO_PHASES);
     setMode(m);
@@ -480,7 +480,8 @@ export default function App({ connected }: { connected: boolean | null }) {
       });
       setCanUpgrade(
         r.status === 'planned' &&
-          r.items.some((i) => i.action === 'update' || i.action === 'create'),
+          // a conflict alone can be upgraded too: the admin may choose its value
+          r.items.some((i) => i.action === 'update' || i.action === 'create' || i.conflicts.length),
       );
       setRunFailed(vd.tone === 'fail');
       setStatus(`Finished: ${r.status}`);

@@ -62,12 +62,12 @@ const ACTION: Record<UpgradeItem['action'], string> = {
 };
 
 const show = (v: unknown) => (v === undefined ? 'nothing' : JSON.stringify(v));
-// typed JSON when it parses, else the text as a string
-const parse = (t: string) => {
+// JSON only: a string is typed with its quotes, so `123` and `"123"` cannot be confused
+const parse = (t: string): { value: unknown } | undefined => {
   try {
-    return JSON.parse(t);
+    return { value: JSON.parse(t) };
   } catch {
-    return t;
+    return undefined;
   }
 };
 
@@ -83,7 +83,7 @@ function ChoiceRow({
 }) {
   const r = choose.resolutions[item]?.[c.path];
   const pick = !r ? 'org' : r.own !== undefined ? 'own' : 'release';
-  const put = (x?: { value: unknown; own?: string }) => {
+  const put = (x?: { value?: unknown; own?: string; take?: 'release' }) => {
     const { [c.path]: _old, ...rest } = choose.resolutions[item] ?? {};
     choose.set({
       ...choose.resolutions,
@@ -93,7 +93,7 @@ function ChoiceRow({
   const seed = c.org !== undefined ? c.org : c.release;
   const opts: [string, string, () => void][] = [
     ['org', 'Keep the organization’s', () => put()],
-    ['release', 'Take the release’s', () => put({ value: c.release })],
+    ['release', 'Take the release’s', () => put({ value: c.release, take: 'release' })],
     ['own', 'Own value', () => put({ value: seed, own: show(seed) })],
   ];
   return (
@@ -117,12 +117,17 @@ function ChoiceRow({
           class={inp.input}
           value={r!.own}
           aria-label={`Own value of ${c.path} (JSON)`}
-          onInput={(e) => {
-            const t = (e.target as HTMLInputElement).value;
-            put({ value: parse(t), own: t });
-          }}
+          aria-invalid={r!.value === undefined}
+          onInput={(e: any) => put({ ...parse(e.target.value), own: e.target.value })}
         />
       )}
+      <span class={styles.choiceNote} data-choice-note>
+        {pick === 'own' && r!.value === undefined
+          ? 'Not valid JSON: the organization’s value is kept'
+          : pick !== 'org'
+            ? `Replaces all of ${c.path}`
+            : ''}
+      </span>
     </div>
   );
 }

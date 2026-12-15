@@ -46,6 +46,14 @@ test('merge3: each conflict offers both whole values, and a pick replaces the or
   assert.match(p.resolved[0], /^n\.x: set to 7, as chosen/);
 });
 
+test('merge3: a pick is offered the release value, and a restored entry goes back in its place', () => {
+  const b = { l: [{ id: 'a' }, { id: 'm', v: 1 }, { id: 'z' }] },
+    n = { l: [{ id: 'a' }, { id: 'm', v: 2 }, { id: 'z' }] },
+    o = { l: [{ id: 'a' }, { id: 'z' }] };
+  const p = merge3(b, n, o, (_path, _org, rel) => ({ value: rel }));
+  assert.deepEqual(p.patch, { l: [{ id: 'a' }, { id: 'm', v: 2 }, { id: 'z' }] });
+});
+
 test('merge3: an entry the org removed comes back when the release value is picked', () => {
   const b = { l: [{ id: 'a', v: 1 }] },
     n = { l: [{ id: 'a', v: 2 }] },
@@ -253,7 +261,7 @@ test('a customer edit to a field the release changes is a conflict and survives 
 
 test('a conflict settled before Upgrade takes the chosen value, unless the org moved since', async () => {
   // the customer edits the field the release changes; the check offers it; then `pick`
-  const run = async (after: (o: any) => void, value?: unknown) => {
+  const run = async (after: (o: any) => void, value?: unknown, extra = {}) => {
     const { f, c } = await setup();
     const install = (await findInstall(c))!;
     const it = (await upgradeCib(c, opts(install))).items.find((i) => i.action === 'update')!;
@@ -262,7 +270,9 @@ test('a conflict settled before Upgrade takes the chosen value, unless the org m
     const ch = (await upgradeCib(c, opts(install))).items.find((i) => i.key === it.key)!
       .choices![0];
     after(obj);
-    const resolutions = { [it.key]: { [ch.path]: { org: ch.org, value: value ?? ch.release } } };
+    const resolutions = {
+      [it.key]: { [ch.path]: { org: ch.org, value: value ?? ch.release, ...extra } },
+    };
     const done = await upgradeCib(c, opts(install, { apply: true, resolutions }));
     const rec = f.ds.find((d) => d.doc.run === 'up')!.doc;
     return { ch, obj: obj[it.fields[0]], item: done.items.find((i) => i.key === it.key)!, rec, it };
@@ -275,6 +285,14 @@ test('a conflict settled before Upgrade takes the chosen value, unless the org m
 
   const own = await run(() => {}, 'own');
   assert.equal(own.obj, 'own');
+
+  // "the release's" is the release value at Upgrade, not the one saved at Check (its $refs unresolved)
+  const rel = await run(() => {}, '$ref:queues:new', { take: 'release' });
+  assert.deepEqual(rel.obj, rel.ch.release);
+
+  // an own value that is not valid JSON has no value: the org's stays, still a conflict
+  const bad = await run(() => {}, undefined, { value: undefined });
+  assert.equal(bad.item.conflicts.length, 1);
 
   const moved = await run(
     (o) => (o[Object.keys(o).find((k) => o[k] === 'customer value')!] = 'edited again'),

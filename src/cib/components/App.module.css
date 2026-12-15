@@ -888,3 +888,8 @@
   min-width: 160px;
   font-family: var(--font-mono);
 }
+
+.choiceNote {
+  font-size: 12px;
+  color: var(--text-secondary);
+}

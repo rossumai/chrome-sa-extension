@@ -116,8 +116,9 @@ const firstDiff = (a: any, c: any, p = ''): [string, unknown, unknown] => {
 
 // a conflict's whole value on each side, for the admin to choose between
 export type Choice = { path: string; release: unknown; org: unknown };
-// the admin's choice for a conflict path: `value` replaces the org's `org`, if the org still has it
-export type Pick = (path: string, org: unknown) => { value: unknown } | undefined;
+// the admin's choice for a conflict path: `value` replaces the org's `org`, if the org still has it;
+// `release` is the release's value now, resolved against what this run created
+export type Pick = (path: string, org: unknown, release: unknown) => { value: unknown } | undefined;
 type Notes = {
   conflicts: string[];
   choices: Choice[];
@@ -128,7 +129,7 @@ type Notes = {
 
 // a conflict: the admin's choice when there is one, else listed and the org's value kept
 function conflict(out: Notes, path: string, text: string, n: unknown, l: unknown) {
-  const r = out.pick?.(path, l);
+  const r = out.pick?.(path, l, n);
   if (r) {
     out.resolved.push(`${path}: set to ${short(r.value)}, as chosen (${text})`);
     return r;
@@ -176,12 +177,15 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
       const p = `${path}[${k}=${ni[k]}]`,
         bi = by(b, ni[k]),
         at = r.findIndex((x) => x[k] === ni[k]);
-      if (at >= 0) r[at] = merge(bi, ni, r[at], p, out);
-      else if (!bi) {
-        // new in the release: after its predecessor there, else at the end
+      // an entry the org lacks goes after its predecessor in the release, else at the end
+      const add = (v: unknown) => {
         const prev = i ? r.findIndex((x) => x[k] === n[i - 1][k]) : -1;
-        r.splice(prev >= 0 ? prev + 1 : r.length, 0, ni);
-      } else if (!eq(bi, ni)) {
+        r.splice(prev >= 0 ? prev + 1 : r.length, 0, v);
+      };
+      if (at >= 0) r[at] = merge(bi, ni, r[at], p, out);
+      else if (!bi)
+        add(ni); // new in the release
+      else if (!eq(bi, ni)) {
         const c = conflict(
           out,
           p,
@@ -189,7 +193,7 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
           ni,
           undefined,
         );
-        if (c && c.value !== undefined) r.push(c.value);
+        if (c && c.value !== undefined) add(c.value);
       }
     });
     for (const bi of b)
@@ -252,7 +256,9 @@ export type UpgradeItem = {
 // (`own` is the text typed for an own value, kept for the input)
 export type Resolutions = Record<
   string,
-  Record<string, { org: unknown; value: unknown; own?: string }>
+  // take: 'release' uses the release's value at Upgrade (its $refs resolved then); an own value
+  // that is not valid JSON has no `value` and keeps the org's
+  Record<string, { org: unknown; value?: unknown; own?: string; take?: 'release' }>
 >;
 
 // an op's body with the fields its patches set, as the org holds the object once deployed
@@ -507,9 +513,11 @@ export async function upgradeCib(
       resolve(baseOf.get(it.key).body, { org, owner: ownerUrl, idmap: install.idmap }),
       resolve((byKey.get(it.key) as any).body, { org, owner: ownerUrl, idmap: full }),
       live.data,
-      (path, org) => {
+      (path, org, rel) => {
         const r = resolutions[it.key]?.[path];
-        return r && eq(r.org, org) ? { value: r.value } : undefined;
+        if (!r || !eq(r.org, org)) return undefined;
+        if (r.take === 'release') return { value: rel };
+        return r.value !== undefined ? { value: r.value } : undefined;
       },
     );
     const fields = Object.keys(m.patch);

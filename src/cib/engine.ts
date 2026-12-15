@@ -17,8 +17,6 @@ export type Client = {
 export type Progress = { phase: string; done: number; total: number; detail?: string };
 type Sleep = (s: number) => unknown;
 
-// 429: the API did not process the request, so it is safe to send again (also a POST);
-// wait Retry-After seconds when given, else 1, 2, 4, 8, 16 s (seen on a test org, 2026-10-19: ~2 creates/s)
 // Data Storage is MongoDB: a stored {"$regex": p, "$options": o} (an MDH hook's query) becomes a BSON
 // regex and is read back as {"$regularExpression": {pattern, options}}, so a checkpoint or install
 // record would no longer equal the release or the org. Read it back as it was written.
@@ -31,6 +29,8 @@ const fromBson = (v: any): any => {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fromBson(x)]));
 };
 
+// 429: the API did not process the request, so it is safe to send again (also a POST);
+// wait Retry-After seconds when given, else 1, 2, 4, 8, 16 s (seen on a test org, 2026-10-19: ~2 creates/s)
 export function makeClient(
   base: string,
   token: string,

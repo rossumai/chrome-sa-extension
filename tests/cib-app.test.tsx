@@ -369,7 +369,9 @@ describe('CIB deploy help', () => {
         items: [
           {
             ...item,
-            fields: ['settings'],
+            // a conflict alone, nothing else to change: it can still be settled and upgraded
+            action: 'same' as const,
+            fields: [],
             conflicts: ['config.x: release 1 -> 2, the organization has 3'],
             choices: [{ path: 'config.x', release: 2, org: 3 }],
             removed: [],
@@ -409,6 +411,11 @@ describe('CIB deploy help', () => {
     await act(async () => pick('own').click());
     const own = root.querySelector<HTMLInputElement>('[data-choice="config.x"] input')!;
     expect(own.value).toBe('3');
+    await act(async () => {
+      own.value = '{';
+      own.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(root.querySelector('[data-choice-note]')!.textContent).toContain('Not valid JSON');
     await act(async () => {
       own.value = '5';
       own.dispatchEvent(new Event('input', { bubbles: true }));
