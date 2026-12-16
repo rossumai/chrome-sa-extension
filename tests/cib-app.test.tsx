@@ -367,7 +367,15 @@ describe('CIB deploy help', () => {
         from: 'v2.0.0',
         to: 'v2.1.0',
         items: [
-          { ...item, fields: ['settings'], conflicts: ['config.x: release 1 -> 2'], removed: [] },
+          {
+            ...item,
+            // a conflict alone, nothing else to change: it can still be settled and upgraded
+            action: 'same' as const,
+            fields: [],
+            conflicts: ['config.x: release 1 -> 2, the organization has 3'],
+            choices: [{ path: 'config.x', release: 2, org: 3 }],
+            removed: [],
+          },
         ],
         blockers: [],
         notes: [],
@@ -394,9 +402,30 @@ describe('CIB deploy help', () => {
     expect(root.querySelector('[data-verdict]')!.textContent).toContain('Upgrade plan');
     // the Coupa values of the record fill step 2
     expect(root.querySelector<HTMLInputElement>('#cib-coupa-id')!.value).toBe('CID');
+    // the conflict is settled here: the release's value, then an own one typed as JSON
+    const pick = (k: string) =>
+      root.querySelector<HTMLButtonElement>(`[data-choice="config.x"] [data-pick="${k}"]`)!;
+    expect(pick('org').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => pick('release').click());
+    expect(pick('release').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => pick('own').click());
+    const own = root.querySelector<HTMLInputElement>('[data-choice="config.x"] input')!;
+    expect(own.value).toBe('3');
+    await act(async () => {
+      own.value = '{';
+      own.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(root.querySelector('[data-choice-note]')!.textContent).toContain('Not valid JSON');
+    await act(async () => {
+      own.value = '5';
+      own.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await act(async () => button('Upgrade')!.click());
     await flush();
     expect(vi.mocked(upgradeCib).mock.calls[1][1].apply).toBe(true);
+    expect(vi.mocked(upgradeCib).mock.calls[1][1].resolutions).toEqual({
+      'hooks:1': { 'config.x': { org: 3, value: 5, own: '5' } },
+    });
     expect(root.querySelector('[data-verdict]')!.textContent).toContain('Upgraded to v2.1.0');
     expect(button('Upgrade')!.disabled).toBe(true);
   });

@@ -12,6 +12,8 @@ import { configurePlan, findUser, hooksNeedingSecret, invokeImports, preflight }
 export type Install = {
   release: string;
   ops: any[];
+  // fields set after every create (engine training_queues), keyed like the ops
+  patches?: any[];
   idmap: Record<string, { id: number; url: string; type: string }>;
   // true: from a complete deploy's record; false: the admin named the release
   recorded: boolean;
@@ -21,7 +23,9 @@ export type Install = {
 export async function findInstall(c: Client): Promise<Install | null> {
   const docs = await c.ds('find', { query: { kind: 'plan', complete: true } });
   const [d] = docs.sort((a: any, b: any) => (b.completed ?? 0) - (a.completed ?? 0));
-  return d ? { release: d.release, ops: d.ops, idmap: d.idmap, recorded: true } : null;
+  return d
+    ? { release: d.release, ops: d.ops, patches: d.patches, idmap: d.idmap, recorded: true }
+    : null;
 }
 
 const refsIn = (v: unknown) =>
@@ -97,7 +101,42 @@ const short = (v: unknown) => {
   return s.length > 80 ? `${s.slice(0, 77)}...` : s;
 };
 
-type Notes = { conflicts: string[]; removed: string[] };
+// the path below a value where two versions first differ, with both values there ('' at the top)
+const firstDiff = (a: any, c: any, p = ''): [string, unknown, unknown] => {
+  if ((isObj(a) && isObj(c)) || (Array.isArray(a) && Array.isArray(c) && a.length === c.length))
+    for (const k of new Set([...Object.keys(a), ...Object.keys(c)]))
+      if (!eq((a as any)[k], (c as any)[k]))
+        return firstDiff(
+          (a as any)[k],
+          (c as any)[k],
+          Array.isArray(a) ? `${p}[${k}]` : `${p}.${k}`,
+        );
+  return [p, a, c];
+};
+
+// a conflict's whole value on each side, for the admin to choose between
+export type Choice = { path: string; release: unknown; org: unknown };
+// the admin's choice for a conflict path: `value` replaces the org's `org`, if the org still has it;
+// `release` is the release's value now, resolved against what this run created
+export type Pick = (path: string, org: unknown, release: unknown) => { value: unknown } | undefined;
+type Notes = {
+  conflicts: string[];
+  choices: Choice[];
+  resolved: string[];
+  removed: string[];
+  pick?: Pick;
+};
+
+// a conflict: the admin's choice when there is one, else listed and the org's value kept
+function conflict(out: Notes, path: string, text: string, n: unknown, l: unknown) {
+  const r = out.pick?.(path, l, n);
+  if (r) {
+    out.resolved.push(`${path}: set to ${short(r.value)}, as chosen (${text})`);
+    return r;
+  }
+  out.conflicts.push(text);
+  out.choices.push({ path, release: n, org: l });
+}
 
 // the merged value for the org; conflicts and parts the release removed go to notes
 function merge(b: any, n: any, l: any, path: string, out: Notes): any {
@@ -105,10 +144,14 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
   if (b === undefined) {
     // set for the first time by this release
     if (l === undefined) return n;
-    out.conflicts.push(
+    const r = conflict(
+      out,
+      path,
       `${path}: new in the release as ${short(n)}, the organization has ${short(l)}`,
+      n,
+      l,
     );
-    return l;
+    return r ? r.value : l;
   }
   if (n === undefined) return l; // dropped by the release: a PATCH cannot drop a key, it stays
   if (isObj(b) && isObj(n) && isObj(l)) {
@@ -134,13 +177,24 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
       const p = `${path}[${k}=${ni[k]}]`,
         bi = by(b, ni[k]),
         at = r.findIndex((x) => x[k] === ni[k]);
-      if (at >= 0) r[at] = merge(bi, ni, r[at], p, out);
-      else if (!bi) {
-        // new in the release: after its predecessor there, else at the end
+      // an entry the org lacks goes after its predecessor in the release, else at the end
+      const add = (v: unknown) => {
         const prev = i ? r.findIndex((x) => x[k] === n[i - 1][k]) : -1;
-        r.splice(prev >= 0 ? prev + 1 : r.length, 0, ni);
-      } else if (!eq(bi, ni))
-        out.conflicts.push(`${p}: changed by the release, removed in the organization`);
+        r.splice(prev >= 0 ? prev + 1 : r.length, 0, v);
+      };
+      if (at >= 0) r[at] = merge(bi, ni, r[at], p, out);
+      else if (!bi)
+        add(ni); // new in the release
+      else if (!eq(bi, ni)) {
+        const c = conflict(
+          out,
+          p,
+          `${p}: changed by the release, removed in the organization`,
+          ni,
+          undefined,
+        );
+        if (c && c.value !== undefined) add(c.value);
+      }
     });
     for (const bi of b)
       if (!by(n, bi[k]) && by(l, bi[k])) out.removed.push(`${path}[${k}=${bi[k]}]`);
@@ -152,24 +206,34 @@ function merge(b: any, n: any, l: any, path: string, out: Notes): any {
     return [...l.filter((x) => n.includes(x) || !b.includes(x)), ...add];
   }
   if (eq(l, b)) return n;
-  out.conflicts.push(
-    `${path}: release ${short(b)} -> ${short(n)}, the organization has ${short(l)}`,
+  // name the first place each side changed, not the whole value: long values share their start
+  const [rp, rb, rn] = firstDiff(b, n),
+    [lp, , lv] = firstDiff(b, l);
+  const r = conflict(
+    out,
+    path,
+    rp === lp
+      ? `${path}${rp}: release ${short(rb)} -> ${short(rn)}, the organization has ${short(lv)}`
+      : `${path}${rp}: release ${short(rb)} -> ${short(rn)}; ${path}${lp}: the organization has ${short(lv)}`,
+    n,
+    l,
   );
-  return l;
+  return r ? r.value : l;
 }
 
 // written by the API only, never compared or sent
 const SKIP = new Set(['secrets']);
 
 // a PATCH body with the top-level keys the merge changes
-export function merge3(base: any, neu: any, live: any) {
-  const notes: Notes = { conflicts: [], removed: [] };
+export function merge3(base: any, neu: any, live: any, pick?: Pick) {
+  const notes: Notes = { conflicts: [], choices: [], resolved: [], removed: [], pick };
   const patch: Record<string, unknown> = {};
   for (const k of new Set([...Object.keys(base), ...Object.keys(neu)])) {
     if (SKIP.has(k)) continue;
     const v = merge(base[k], neu[k], live[k], k, notes);
     if (v !== undefined && !eq(v, live[k])) patch[k] = v;
   }
+  delete notes.pick;
   return { patch, ...notes };
 }
 
@@ -181,11 +245,31 @@ export type UpgradeItem = {
   url?: string;
   fields: string[];
   conflicts: string[];
+  // one per conflict, in the same order
+  choices?: Choice[];
+  // conflicts settled by the admin's choice
+  resolved?: string[];
   removed: string[];
 };
 
+// the admin's choices, per item key and conflict path: the org value they saw and what replaces it
+// (`own` is the text typed for an own value, kept for the input)
+export type Resolutions = Record<
+  string,
+  // take: 'release' uses the release's value at Upgrade (its $refs resolved then); an own value
+  // that is not valid JSON has no `value` and keeps the org's
+  Record<string, { org: unknown; value?: unknown; own?: string; take?: 'release' }>
+>;
+
+// an op's body with the fields its patches set, as the org holds the object once deployed
+const withPatches = (op: any, patches: any[] = []) =>
+  op && {
+    ...op,
+    body: Object.assign({}, op.body, ...patches.filter((x) => x.key === op.key).map((x) => x.body)),
+  };
+
 // each op of the new release with the op of the install it continues (same key, else type + name)
-function pairs(install: Install, ops: any[]) {
+function pairs(install: Install, ops: any[], patches: any[] = []) {
   const byKey = new Map(install.ops.map((o) => [o.key, o]));
   const byName = new Map(install.ops.map((o) => [`${o.type}|${o.body.name}`, o]));
   const used = new Set<string>();
@@ -197,7 +281,14 @@ function pairs(install: Install, ops: any[]) {
     if (b) used.add(b.key);
     return { op, base: b as any };
   });
-  return { out, gone: install.ops.filter((o) => !used.has(o.key)) };
+  // existing objects merge their patches too (a created one gets them from the deploy engine)
+  return {
+    out: out.map(({ op, base }) => ({
+      op: withPatches(op, patches),
+      base: withPatches(base, install.patches),
+    })),
+    gone: install.ops.filter((o) => !used.has(o.key)),
+  };
 }
 
 // read-only: what an upgrade would do, object by object
@@ -205,9 +296,10 @@ async function diff(
   c: Client,
   install: Install,
   ops: any[],
+  patches: any[],
   ctx0: { org: string; owner?: string },
 ) {
-  const { out, gone } = pairs(install, ops);
+  const { out, gone } = pairs(install, ops, patches);
   // the new release's keys -> the install's objects
   const idmap: Install['idmap'] = {};
   for (const { op, base } of out)
@@ -245,6 +337,7 @@ async function diff(
       url: ref.url,
       fields,
       conflicts: m.conflicts,
+      choices: m.choices,
       removed: m.removed,
     });
   }
@@ -290,6 +383,7 @@ export async function upgradeCib(
     tokenOwnerUsername,
     run,
     apply = false,
+    resolutions = {},
     onEvent = () => {},
     onProgress = () => {},
   }: {
@@ -302,6 +396,7 @@ export async function upgradeCib(
     tokenOwnerUsername?: string;
     run: string;
     apply?: boolean;
+    resolutions?: Resolutions;
     onEvent?: (line: string) => void;
     onProgress?: (p: Progress) => void;
   },
@@ -329,7 +424,7 @@ export async function upgradeCib(
     ? (await findUser(c, tokenOwnerUsername))?.url
     : (await c.call('GET', 'auth/user')).data?.url;
   onProgress({ phase: 'checks', done: 0, total: 1, detail: 'reading the installed objects' });
-  const { items, idmap } = await diff(c, install, p.ops, { org, owner: ownerUrl });
+  const { items, idmap } = await diff(c, install, p.ops, p.patches ?? [], { org, owner: ownerUrl });
   const created = new Set(items.filter((i) => i.action === 'create').map((i) => i.key));
   const createOps = p.ops.filter((o: any) => created.has(o.key));
   const createPatches = (p.patches ?? []).filter((x: any) => created.has(x.key));
@@ -406,8 +501,8 @@ export async function upgradeCib(
     onProgress,
   });
   // every update re-read and re-merged now: an edit made since the check becomes a conflict
-  const byKey = new Map(p.ops.map((o: any) => [o.key, o]));
-  const { out } = pairs(install, p.ops);
+  const { out } = pairs(install, p.ops, p.patches ?? []);
+  const byKey = new Map(out.map(({ op }) => [op.key, op]));
   const baseOf = new Map(out.map(({ op, base }) => [op.key, base]));
   const todo = items.filter((i) => i.action === 'update' || i.action === 'same');
   const final: UpgradeItem[] = items.filter((i) => !todo.includes(i));
@@ -418,6 +513,12 @@ export async function upgradeCib(
       resolve(baseOf.get(it.key).body, { org, owner: ownerUrl, idmap: install.idmap }),
       resolve((byKey.get(it.key) as any).body, { org, owner: ownerUrl, idmap: full }),
       live.data,
+      (path, org, rel) => {
+        const r = resolutions[it.key]?.[path];
+        if (!r || !eq(r.org, org)) return undefined;
+        if (r.take === 'release') return { value: rel };
+        return r.value !== undefined ? { value: r.value } : undefined;
+      },
     );
     const fields = Object.keys(m.patch);
     if (fields.length) {
@@ -433,6 +534,8 @@ export async function upgradeCib(
       action: fields.length ? 'update' : 'same',
       fields,
       conflicts: m.conflicts,
+      choices: m.choices,
+      resolved: m.resolved,
       removed: m.removed,
     });
     onProgress({
@@ -460,6 +563,7 @@ export async function upgradeCib(
         patches: p.patches,
         idmap: full,
         conflicts: final.flatMap((i) => i.conflicts.map((x) => `${i.key} ${x}`)),
+        resolved: final.flatMap((i) => (i.resolved ?? []).map((x) => `${i.key} ${x}`)),
         ...(secretless && { secretGiven: false }),
       },
     },
@@ -528,9 +632,9 @@ export async function installFromOrg(
   }: { region: string; orgId: number; coupa: { baseUrl: string; clientId: string } },
 ) {
   const conf = (k: { baseUrl: string; clientId: string }) =>
-    configurePlan(r.plan, { coupa: { ...k, clientSecret: '' }, region, hooksCsv: r.hooksCsv }).ops;
+    configurePlan(r.plan, { coupa: { ...k, clientSecret: '' }, region, hooksCsv: r.hooksCsv });
   // names do not depend on the Coupa values, so the first pass finds the same objects
-  const found = await installFromRelease(c, r.tag, conf({ baseUrl: '', clientId: '' }), orgId);
+  const found = await installFromRelease(c, r.tag, conf({ baseUrl: '', clientId: '' }).ops, orgId);
   const org = coupa.baseUrl && coupa.clientId ? null : await coupaFromOrg(c, found.idmap);
   const k = {
     baseUrl: coupa.baseUrl || org?.baseUrl || '',
@@ -540,7 +644,12 @@ export async function installFromOrg(
     throw new Error(
       'the Coupa URL and client ID are neither in step 2 nor in the organization’s CIB schemas; enter them in step 2',
     );
-  return { install: { ...found, ops: conf(k) } as Install, coupa: k, fromOrg: !!org };
+  const plan = conf(k);
+  return {
+    install: { ...found, ops: plan.ops, patches: plan.patches } as Install,
+    coupa: k,
+    fromOrg: !!org,
+  };
 }
 
 // how much of a release the org does not hold: per key the release sets, 1 when the live value

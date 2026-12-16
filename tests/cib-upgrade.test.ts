@@ -23,13 +23,49 @@ const COUPA = { baseUrl: 'acme-test.coupahost.com', clientId: 'CID', clientSecre
 
 test('merge3: a release change is taken where the org still has the base value', () => {
   const r = merge3({ a: 1, b: 1 }, { a: 2, b: 1 }, { a: 1, b: 1, x: 'server' });
-  assert.deepEqual(r, { patch: { a: 2 }, conflicts: [], removed: [] });
+  assert.deepEqual(r, { patch: { a: 2 }, conflicts: [], choices: [], resolved: [], removed: [] });
 });
 
 test('merge3: a field both changed is a conflict and keeps the org value', () => {
   const r = merge3({ a: 1 }, { a: 2 }, { a: 3 });
   assert.deepEqual(r.patch, {});
   assert.match(r.conflicts[0], /^a: release 1 -> 2, the organization has 3/);
+});
+
+test('merge3: each conflict offers both whole values, and a pick replaces the org value', () => {
+  const r = merge3({ a: 1, n: { x: 1 } }, { a: 2, n: { x: 2 } }, { a: 3, n: { x: 3 } });
+  assert.deepEqual(r.choices, [
+    { path: 'a', release: 2, org: 3 },
+    { path: 'n.x', release: 2, org: 3 },
+  ]);
+  const p = merge3({ a: 1, n: { x: 1 } }, { a: 2, n: { x: 2 } }, { a: 3, n: { x: 3 } }, (path) =>
+    path === 'n.x' ? { value: 7 } : undefined,
+  );
+  assert.deepEqual(p.patch, { n: { x: 7 } });
+  assert.equal(p.conflicts.length, 1);
+  assert.match(p.resolved[0], /^n\.x: set to 7, as chosen/);
+});
+
+test('merge3: a pick is offered the release value, and a restored entry goes back in its place', () => {
+  const b = { l: [{ id: 'a' }, { id: 'm', v: 1 }, { id: 'z' }] },
+    n = { l: [{ id: 'a' }, { id: 'm', v: 2 }, { id: 'z' }] },
+    o = { l: [{ id: 'a' }, { id: 'z' }] };
+  const p = merge3(b, n, o, (_path, _org, rel) => ({ value: rel }));
+  assert.deepEqual(p.patch, { l: [{ id: 'a' }, { id: 'm', v: 2 }, { id: 'z' }] });
+});
+
+test('merge3: an entry the org removed comes back when the release value is picked', () => {
+  const b = { l: [{ id: 'a', v: 1 }] },
+    n = { l: [{ id: 'a', v: 2 }] },
+    o = { l: [{ id: 'b', v: 0 }] };
+  assert.equal(merge3(b, n, o).choices[0].path, 'l[id=a]');
+  const p = merge3(b, n, o, () => ({ value: n.l[0] }));
+  assert.deepEqual(p.patch, {
+    l: [
+      { id: 'b', v: 0 },
+      { id: 'a', v: 2 },
+    ],
+  });
 });
 
 test('merge3: nested objects merge key by key, the org additions stay', () => {
@@ -113,11 +149,28 @@ test('merge3: a list whose labels repeat stays one value', () => {
     { x: [e('a', 9)] },
   );
   assert.deepEqual(r.patch, {});
-  assert.match(r.conflicts[0], /^x: release/);
+  assert.match(r.conflicts[0], /^x\[1\]\.v: release 2 -> 3; x: the organization has/);
+});
+
+test('merge3: a conflict in a long value names where each side changed it', () => {
+  const v = (x: number, y: number) => ({ c: [{ name: 'n', long: 'p'.repeat(200), x, y }] });
+  const r = merge3(v(1, 1), v(2, 1), v(1, 2));
+  assert.deepEqual(r.conflicts, ['c[0].x: release 1 -> 2; c[0].y: the organization has 2']);
 });
 
 test('merge3: secrets are never compared or sent', () => {
   assert.deepEqual(merge3({ secrets: 1 }, { secrets: 2 }, {}).patch, {});
+});
+
+test('a Data Storage regex reads back as the $regex the record was written with', async () => {
+  const stored = {
+    a: { $regularExpression: { pattern: '^x$', options: 'i' } },
+    b: [{ $regularExpression: { pattern: '[0-9]', options: '' } }],
+  };
+  const fetch = (async () =>
+    new Response(JSON.stringify({ result: [stored] }), { status: 200 })) as typeof globalThis.fetch;
+  const [d] = await makeClient('https://x.rossum.app', 't', fetch).ds('find', {});
+  assert.deepEqual(d, { a: { $regex: '^x$', $options: 'i' }, b: [{ $regex: '[0-9]' }] });
 });
 
 // --- against the fake API, with the real releases ---------------------------------------------------
@@ -206,6 +259,48 @@ test('a customer edit to a field the release changes is a conflict and survives 
   assert.ok(rec.conflicts.some((x: string) => x.startsWith(`${it.key} ${field}`)));
 });
 
+test('a conflict settled before Upgrade takes the chosen value, unless the org moved since', async () => {
+  // the customer edits the field the release changes; the check offers it; then `pick`
+  const run = async (after: (o: any) => void, value?: unknown, extra = {}) => {
+    const { f, c } = await setup();
+    const install = (await findInstall(c))!;
+    const it = (await upgradeCib(c, opts(install))).items.find((i) => i.action === 'update')!;
+    const obj = (f.db as any)[it.type].find((h: any) => h.url === it.url);
+    obj[it.fields[0]] = 'customer value';
+    const ch = (await upgradeCib(c, opts(install))).items.find((i) => i.key === it.key)!
+      .choices![0];
+    after(obj);
+    const resolutions = {
+      [it.key]: { [ch.path]: { org: ch.org, value: value ?? ch.release, ...extra } },
+    };
+    const done = await upgradeCib(c, opts(install, { apply: true, resolutions }));
+    const rec = f.ds.find((d) => d.doc.run === 'up')!.doc;
+    return { ch, obj: obj[it.fields[0]], item: done.items.find((i) => i.key === it.key)!, rec, it };
+  };
+  const took = await run(() => {});
+  assert.deepEqual(took.obj, took.ch.release);
+  assert.equal(took.item.conflicts.length, 0);
+  assert.equal(took.item.resolved!.length, 1);
+  assert.ok(took.rec.resolved.some((x: string) => x.startsWith(`${took.it.key} ${took.ch.path}`)));
+
+  const own = await run(() => {}, 'own');
+  assert.equal(own.obj, 'own');
+
+  // "the release's" is the release value at Upgrade, not the one saved at Check (its $refs unresolved)
+  const rel = await run(() => {}, '$ref:queues:new', { take: 'release' });
+  assert.deepEqual(rel.obj, rel.ch.release);
+
+  // an own value that is not valid JSON has no value: the org's stays, still a conflict
+  const bad = await run(() => {}, undefined, { value: undefined });
+  assert.equal(bad.item.conflicts.length, 1);
+
+  const moved = await run(
+    (o) => (o[Object.keys(o).find((k) => o[k] === 'customer value')!] = 'edited again'),
+  );
+  assert.equal(moved.obj, 'edited again');
+  assert.equal(moved.item.conflicts.length, 1);
+});
+
 test('an object new in the release is created; one gone from it is only reported', async () => {
   const { f, c } = await setup();
   const install = (await findInstall(c))!;
@@ -234,6 +329,20 @@ test('an object new in the release is created; one gone from it is only reported
     [goneName],
   );
   assert.ok(f.db.rules.some((x) => x.name === goneName));
+});
+
+test("an existing engine's training queues follow the release, as its patches set them", async () => {
+  const { f, c } = await setup();
+  const install = (await findInstall(c))!;
+  const plan = structuredClone(NEW.plan);
+  const p = plan.patches.find((x: any) => x.body.training_queues?.length > 1);
+  const dropped = p.body.training_queues.pop();
+  const r = await upgradeCib(c, opts(install, { plan, apply: true }));
+  assert.equal(r.status, 'done');
+  const item = r.items.find((i) => i.key === p.key)!;
+  assert.deepEqual(item.fields, ['training_queues']);
+  const engine = f.db.engines.find((e) => e.url === item.url)!;
+  assert.ok(!engine.training_queues.includes(install.idmap[dropped.slice(5)].url));
 });
 
 test('no install record: the named release is found in the org by name and used as the base', async () => {

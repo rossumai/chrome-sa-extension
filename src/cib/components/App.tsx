@@ -29,6 +29,7 @@ import {
   upgradeCib,
   upgradeVerdict,
 } from '../upgrade.js';
+import type { Resolutions } from '../upgrade.js';
 import { CIB_REPO, deployableReleases, latestRelease, loadRelease } from '../release.js';
 import { stopNote, trackPhase } from '../view.js';
 import type { LoginRoute, PhaseLog, RunMode } from '../view.js';
@@ -116,6 +117,8 @@ export default function App({ connected }: { connected: boolean | null }) {
   const [mode, setMode] = useState<RunMode | null>(null);
   // the last Check upgrade found something an Upgrade would write
   const [canUpgrade, setCanUpgrade] = useState(false);
+  // the admin's choices for the plan's conflicts, used by the next Upgrade
+  const [resolutions, setResolutions] = useState<Resolutions>({});
   const [outcome, setOutcome] = useState<RunView['outcome']>(null);
   const [runFailed, setRunFailed] = useState(false);
   const [error, setError] = useState('');
@@ -279,6 +282,7 @@ export default function App({ connected }: { connected: boolean | null }) {
     setCanUpgrade(false);
     setRunError('');
     setRunFailed(false);
+    if (m === 'upgrade') setLog(''); // an Upgrade after its Check repeated the check's lines
     setProg(null);
     setPhases(NO_PHASES);
     setMode(m);
@@ -379,6 +383,7 @@ export default function App({ connected }: { connected: boolean | null }) {
   const upgrade = (apply: boolean) =>
     runWith(apply ? 'upgrade' : 'upgrade-check', async (c, progress) => {
       setRunRelease(release);
+      if (!apply) setResolutions({}); // a new plan, new choices
       let install = await findInstall(c);
       const form = { baseUrl: v.coupaUrl.trim(), clientId: v.coupaId.trim() };
       const where = { region: target!.region, orgId: target!.orgId, coupa: form };
@@ -459,6 +464,7 @@ export default function App({ connected }: { connected: boolean | null }) {
         tokenOwnerUsername: v.owner || undefined,
         run: `cib-upgrade-${release}`,
         apply,
+        resolutions,
         onEvent: line,
         onProgress: progress,
       });
@@ -474,7 +480,8 @@ export default function App({ connected }: { connected: boolean | null }) {
       });
       setCanUpgrade(
         r.status === 'planned' &&
-          r.items.some((i) => i.action === 'update' || i.action === 'create'),
+          // a conflict alone can be upgraded too: the admin may choose its value
+          r.items.some((i) => i.action === 'update' || i.action === 'create' || i.conflicts.length),
       );
       setRunFailed(vd.tone === 'fail');
       setStatus(`Finished: ${r.status}`);
@@ -497,6 +504,10 @@ export default function App({ connected }: { connected: boolean | null }) {
     outcome,
     log,
     probeLeft: !!probe,
+    choose:
+      mode === 'upgrade-check' && canUpgrade && !busy
+        ? { resolutions, set: setResolutions }
+        : undefined,
   };
 
   return (
