@@ -18,6 +18,20 @@ function type(input: any, value: any) {
 }
 
 describe('RequestBar', () => {
+  it("names the current tab's request in the placeholder, without the /api/v1/ prefix", () => {
+    const root = document.createElement('div');
+    render(<RequestBar onSubmit={() => null} currentPath="/api/v1/annotations/4521" />, root);
+    expect(root.querySelector<HTMLInputElement>('.' + styles.input)!.placeholder).toBe(
+      'annotations/4521  —  type to search endpoints',
+    );
+  });
+  it('falls back to the example request when the tab has no request', () => {
+    const root = document.createElement('div');
+    render(<RequestBar onSubmit={() => null} />, root);
+    expect(root.querySelector<HTMLInputElement>('.' + styles.input)!.placeholder).toBe(
+      'queues?page_size=100  —  type to search endpoints',
+    );
+  });
   it('renders an input and shows suggestions as you type', async () => {
     const root = document.createElement('div');
     render(<RequestBar onSubmit={() => null} />, root);

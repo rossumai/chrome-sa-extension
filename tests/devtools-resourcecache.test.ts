@@ -48,6 +48,12 @@ describe('cache', () => {
     vi.mocked(Date.now).mockReturnValue(now + 61000);
     expect(cache.getFresh('/api/v1/queues/1', 60000)).toBeNull(); // expired
   });
+  it('fetchedAt says when a cached object was stored, and null when nothing is', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    cache.put('/api/v1/queues/1', { id: 1 });
+    expect(cache.fetchedAt('/api/v1/queues/1')).toBe(1_000_000);
+    expect(cache.fetchedAt('/api/v1/queues/2')).toBeNull();
+  });
   it('setStatus marks loading/error (nameFor reflects status; getFresh only for done)', () => {
     cache.setStatus('/api/v1/queues/1', 'loading');
     expect(cache.nameFor('/api/v1/queues/1')).toEqual({ status: 'loading', name: null });
