@@ -25,16 +25,73 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// probeAgent proves the agent is usable with an AUTHENTICATED call. /health was unauthenticated,
+// so it said nothing about this token or org, and SRE is putting other services' health endpoints
+// behind the same IP allowlist that made Data Storage's healthz answer 403 (2026-12-12).
 describe('probeAgent', () => {
-  it('true when healthy', async () => {
-    global.fetch = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: async () => ({ status: 'healthy' }) });
+  function route(chatsStatus: number) {
+    return vi.fn(async (url: string) => {
+      if (url.endsWith('/health')) return { ok: false, status: 403, json: async () => null };
+      if (url.includes('/chats'))
+        return {
+          ok: chatsStatus < 300,
+          status: chatsStatus,
+          json: async () => ({ chats: [], total: 0 }),
+        };
+      return { ok: false, status: 404, json: async () => null };
+    });
+  }
+
+  it('is available when GET /chats succeeds, even with /health forbidden', async () => {
+    global.fetch = route(200) as any;
     expect(await agentApi.probeAgent()).toBe(true);
   });
+
+  it('asks for one chat with the Rossum token, never /health', async () => {
+    const fetchMock = route(200);
+    global.fetch = fetchMock as any;
+    await agentApi.probeAgent();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, opts] = fetchMock.mock.calls[0] as any;
+    expect(url).toBe('https://acme.rossum.app/svc/rossum-agent/api/v1/chats?limit=1&offset=0');
+    expect(opts.method ?? 'GET').toBe('GET');
+    expect(opts.headers['X-Rossum-Token']).toBe('tok123');
+    expect(opts.headers['X-Rossum-Api-Url']).toBe('https://acme.rossum.app/api/v1');
+  });
+
+  it.each([401, 403, 429, 500])('is unavailable when GET /chats answers %i', async (s) => {
+    global.fetch = route(s) as any;
+    expect(await agentApi.probeAgent()).toBe(false);
+  });
+
   it('false on error / throw', async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error('net'));
     expect(await agentApi.probeAgent()).toBe(false);
+  });
+
+  // A 200 that is not a chat list (a gateway or SPA fallback serving index.html, a login page
+  // reached through a redirect) is not the agent.
+  it('is unavailable when GET /chats answers 200 with something that is not a chat list', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError('Unexpected token <');
+      },
+    });
+    expect(await agentApi.probeAgent()).toBe(false);
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
+    expect(await agentApi.probeAgent()).toBe(false);
+  });
+
+  // Fabry words a 401 as an expired session, not as the agent being offline.
+  it('checkAgent tells an expired session apart from an unavailable agent', async () => {
+    global.fetch = route(200) as any;
+    expect(await agentApi.checkAgent()).toBe('available');
+    global.fetch = route(401) as any;
+    expect(await agentApi.checkAgent()).toBe('session-expired');
+    global.fetch = route(403) as any;
+    expect(await agentApi.checkAgent()).toBe('unavailable');
   });
 });
 
@@ -190,9 +247,9 @@ describe('base URL', () => {
       .fn()
       .mockResolvedValue({ ok: true, json: async () => ({ status: 'healthy' }) });
     global.fetch = fetchMock;
-    await agentApi.probeAgent();
+    await agentApi.listChats();
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'https://acme.rossum.app/svc/rossum-agent/api/v1/health',
+      'https://acme.rossum.app/svc/rossum-agent/api/v1/chats?limit=50&offset=0',
     );
   });
   it('pins X-Rossum-Api-Url to ${domain}/api/v1 (chats are scoped by this exact string)', async () => {

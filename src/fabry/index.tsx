@@ -30,7 +30,10 @@ export async function initFabry() {
     /* restore is best-effort */
   }
 
-  store.agentAvailable.value = await agentApi.probeAgent();
+  // A 401 says "Session expired" (the offline screen shows store.error), not "offline".
+  const probe = await agentApi.checkAgent();
+  if (probe === 'session-expired') store.error.value = agentApi.SESSION_EXPIRED;
+  store.agentAvailable.value = probe === 'available';
   if (!store.agentAvailable.value) return;
 
   agentApi.listCommands().then((cmds) => {

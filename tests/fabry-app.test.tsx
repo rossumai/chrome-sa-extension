@@ -67,6 +67,15 @@ describe('Fabry App states', () => {
     store.agentAvailable.value = false;
     expect(mount({ connected: true }).textContent).toContain('offline');
   });
+
+  it('offline state shows the session-expired message instead when the probe got a 401', () => {
+    store.agentAvailable.value = false;
+    store.error.value = 'Session expired. Reopen the Console from a Rossum page to reconnect.';
+    const text = mount({ connected: true }).textContent;
+    expect(text).toContain('Session expired');
+    expect(text).not.toContain('offline');
+    store.error.value = null;
+  });
   it('connected renders sidebar + main', () => {
     const root = mount({ connected: true });
     expect(root.querySelector(`.${sidebarStyles.sidebar}`)).toBeTruthy();

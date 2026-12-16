@@ -112,7 +112,7 @@ async function prefetchAndOrchestrate() {
   // must not run orchestrateAttributions (which skips the whole AI tier when
   // aiAvailable is false — orchestrate.js:110) OR the offline decision on a
   // still-default value. The probe starts in initInspector, so this is normally
-  // already resolved (no stall); a slow/hung /health is bounded by probeAgent's 10s.
+  // already resolved (no stall); a slow/hung probe is bounded by probeAgent's 10s.
   if (aiProbe) {
     await aiProbe;
     if (signal.aborted) return;

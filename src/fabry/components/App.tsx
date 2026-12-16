@@ -37,7 +37,9 @@ export default function App({ connected }: { connected: boolean | null }) {
   if (store.agentAvailable.value === false) {
     return (
       <div class={shell.root}>
-        <div class={es.root}>Mr. Fabry is offline (agent unreachable). Try again later.</div>
+        <div class={es.root}>
+          {store.error.value || 'Mr. Fabry is offline (agent unreachable). Try again later.'}
+        </div>
       </div>
     );
   }

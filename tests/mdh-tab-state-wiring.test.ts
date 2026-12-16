@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 vi.mock('../src/mdh/api.js', () => ({
   init: vi.fn(),
   getOrgId: vi.fn(() => Promise.resolve(1)),
-  healthz: vi.fn(() => Promise.resolve()),
+  listCollections: vi.fn(() => Promise.resolve({ result: [] })),
 }));
 vi.mock('../src/agent/agentApi.js', () => ({
   init: vi.fn(),

@@ -22,19 +22,22 @@ describe('resolveAiAvailability', () => {
     expect(await resolveAiAvailability('org1')).toBe(true);
     expect(probeAgent).not.toHaveBeenCalled();
   });
-  it('uses a cached false without probing', async () => {
+  // Only `true` is cached: a false may be a 429, a timeout or a blip, and caching it would hide
+  // the AI input for the rest of the session. An unavailable org re-probes once per reload.
+  it('ignores a cached false and probes again', async () => {
     sessionStorage.setItem('mdhAiAvailable_org1', 'false');
-    expect(await resolveAiAvailability('org1')).toBe(false);
-    expect(probeAgent).not.toHaveBeenCalled();
+    vi.mocked(probeAgent).mockResolvedValue(true);
+    expect(await resolveAiAvailability('org1')).toBe(true);
+    expect(probeAgent).toHaveBeenCalledTimes(1);
   });
   it('probes and caches on a miss (healthy ⇒ available)', async () => {
     vi.mocked(probeAgent).mockResolvedValue(true);
     expect(await resolveAiAvailability('org2')).toBe(true);
     expect(sessionStorage.getItem('mdhAiAvailable_org2')).toBe('true');
   });
-  it('probes and caches on a miss (unreachable/gated ⇒ unavailable)', async () => {
+  it('probes and does NOT cache an unavailable answer (throttled/unreachable/gated)', async () => {
     vi.mocked(probeAgent).mockResolvedValue(false);
     expect(await resolveAiAvailability('org3')).toBe(false);
-    expect(sessionStorage.getItem('mdhAiAvailable_org3')).toBe('false');
+    expect(sessionStorage.getItem('mdhAiAvailable_org3')).toBeNull();
   });
 });
