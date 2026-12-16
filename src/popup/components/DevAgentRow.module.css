@@ -1,0 +1,37 @@
+/* A developer build's Fabry agent picker (DevAgentRow.tsx), under the Rossum card's Developer
+   toggles. Only dev builds render it. */
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.controls {
+  display: flex;
+  gap: 6px;
+}
+
+.select,
+.mr {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.select {
+  flex: 1;
+}
+
+.mr {
+  width: 72px;
+}
+
+.hint {
+  font-size: 10px;
+  color: var(--text-hint);
+}

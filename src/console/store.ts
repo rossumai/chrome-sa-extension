@@ -17,3 +17,7 @@ export const experimentalUnlocked = signal(false);
 // and the Audit Log Viewer. Null until src/console/orgName.ts resolves it, and null for
 // good when that fails — a connection line then reads exactly as it did before.
 export const connectedOrg = signal<string | null>(null);
+
+// A developer build's DEV AGENT chip on the rail: 'local' / 'MR 123' while Fabry talks to a
+// development agent, null on the production agent (and always null in the Web Store build).
+export const devAgentChip = signal<string | null>(null);

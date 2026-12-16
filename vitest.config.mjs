@@ -4,6 +4,9 @@ import { defineConfig } from 'vitest/config';
 // Component tests are .test.tsx and use JSX; the rest stay .test.ts.
 // Vite 8 uses oxc for JSX transforms, not esbuild — set the oxc.jsx option.
 export default defineConfig({
+  // build.js defines it per build (true only for `--dev`); tests run the dev paths, and
+  // tests/dev-agent-bundle.test.ts proves the Web Store build drops them.
+  define: { __DEV_AGENT__: 'true' },
   oxc: {
     jsx: {
       runtime: 'classic',

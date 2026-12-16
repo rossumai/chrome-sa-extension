@@ -12,6 +12,8 @@
   "scripts": {
     "build": "node build.js",
     "dev": "node build.js --watch",
+    "build:dev": "node build.js --dev",
+    "dev:agent": "node build.js --watch --dev",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
     "format": "prettier --write \"{src,tests}/**/*.{ts,tsx,css}\"",
     "format:check": "prettier --check \"{src,tests}/**/*.{ts,tsx,css}\"",

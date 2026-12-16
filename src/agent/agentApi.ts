@@ -40,10 +40,13 @@ const IDLE_TIMEOUT = 90_000; // abort a turn after this long with no stream acti
 let rossumToken = '';
 let rossumApiUrl = '';
 
-export function init(domain: string, token: string): void {
+// `agentBaseOverride` comes only from a developer build's agent picker (src/agent/devAgent.ts,
+// always null in the Web Store build): it moves the agent calls to a local mr-fabry or a review
+// app, while X-Rossum-Api-Url stays the org, so the agent still works on the user's own org.
+export function init(domain: string, token: string, agentBaseOverride?: string | null): void {
   rossumToken = token || '';
   rossumApiUrl = domain ? `${domain}/api/v1` : '';
-  agentBase = domain ? `${domain}/svc/rossum-agent/api/v1` : '';
+  agentBase = agentBaseOverride || (domain ? `${domain}/svc/rossum-agent/api/v1` : '');
 }
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
