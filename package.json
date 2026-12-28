@@ -53,9 +53,9 @@
     "markdown-it-anchor": "^10.1.0",
     "markdown-it-github-alerts": "^1.0.1",
     "preact": "^11.2.0",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "optionalDependencies": {
-    "@mrtnzlml/rdc-wasm": "^0.16.0"
+    "@mrtnzlml/rdc-wasm": "^0.18.0"
   }
 }
