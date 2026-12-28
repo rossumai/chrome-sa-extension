@@ -36,6 +36,64 @@ export type ServerInput = {
   secret: string;
 };
 
+/** What `parseAddress` made of the Host field. */
+export type ParsedAddress =
+  | {
+      kind: 'split';
+      /** The text as pasted, with any password masked: safe to show. */
+      shown: string;
+      host: string;
+      port: number | undefined;
+      user: string | undefined;
+      password: string | undefined;
+      /** A folder after the host; not part of the address, so never saved. */
+      path: string | undefined;
+    }
+  | { kind: 'refused'; scheme: string }
+  | { kind: 'badPort'; port: string };
+
+const ADDRESS =
+  /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:([^:@/]*)(?::([^@/]*))?@)?(\[[^\]]+\]|[^:/@\s]+)(?::([^/]*))?(\/.*)?$/i;
+
+const decode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+/**
+ * Reads the Host field as an address (`sftp://user:pw@host:port/path`), because the helper
+ * looks the whole field up in DNS and a URL there fails as an unknown name. Returns null for
+ * text that is not clearly an address: no scheme, no `user@` and no `:port`. A plain host, and
+ * a bare IPv6 address (its colons are not a port), stay as typed.
+ */
+export function parseAddress(raw: string): ParsedAddress | null {
+  const text = raw.trim();
+  const m = ADDRESS.exec(text);
+  if (!m) return null;
+  const [, scheme, user, password, host, port, path] = m;
+  if (scheme === undefined && user === undefined) {
+    if (port === undefined || text.split(':').length > 2) return null;
+  }
+  if (scheme !== undefined && !/^(sftp|ssh)$/i.test(scheme)) {
+    return { kind: 'refused', scheme: scheme.toLowerCase() };
+  }
+  if (port !== undefined && !(/^\d{1,5}$/.test(port) && +port >= 1 && +port <= 65535)) {
+    return { kind: 'badPort', port };
+  }
+  return {
+    kind: 'split',
+    shown: password ? text.replace(`:${password}@`, ':\u2022\u2022\u2022\u2022@') : text,
+    host,
+    port: port === undefined ? undefined : Number(port),
+    user: user ? decode(user) : undefined,
+    password: password ? decode(password) : undefined,
+    path: path && path !== '/' ? path : undefined,
+  };
+}
+
 export function addressOf(s: { host: string; port: number; user: string }): string {
   return `${s.user}@${s.host}:${s.port}`;
 }

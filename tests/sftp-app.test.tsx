@@ -102,6 +102,105 @@ describe('the server list', () => {
     });
     expect(onSaved).toHaveBeenCalledWith(server(9), true);
   });
+
+  describe('a pasted address', () => {
+    const open = async () => {
+      const createServer = vi.fn(async (_input: any) => server(9));
+      const el = await mount(
+        <Servers
+          servers={[]}
+          loadError=""
+          onRetry={() => {}}
+          onOpen={() => {}}
+          onSaved={() => {}}
+          onRemoved={() => {}}
+          createServer={createServer}
+        />,
+      );
+      await act(async () => button(el, 'Add server').click());
+      const inputs = [...el.querySelectorAll('input')] as HTMLInputElement[];
+      return {
+        el,
+        createServer,
+        host: inputs[0],
+        port: inputs[1],
+        user: inputs[2],
+        secret: inputs[3],
+      };
+    };
+    const type = async (i: HTMLInputElement, v: string) =>
+      act(async () => {
+        i.value = v;
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const paste = async (i: HTMLInputElement, v: string) => {
+      await type(i, v);
+      await act(async () => {
+        i.dispatchEvent(new Event('paste', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    };
+    const blur = async (i: HTMLInputElement) =>
+      act(async () => {
+        i.dispatchEvent(new Event('blur'));
+      });
+    const save = () => button(document.body, 'Save and open');
+
+    it('is split into host, port and user, says so, and saves the parts', async () => {
+      const { el, createServer, host, port, user, secret } = await open();
+      await paste(host, 'sftp://acme@files.example.com:2222/inbound');
+      expect([host.value, port.value, user.value]).toEqual(['files.example.com', '2222', 'acme']);
+      const notice = el.querySelector('[role="status"]')!.textContent!;
+      expect(notice).toContain('sftp://acme@files.example.com:2222/inbound');
+      expect(notice).toContain('Port 2222');
+      expect(notice).toContain('User acme');
+      expect(notice).toContain('/inbound is not saved');
+      expect(el.textContent).toContain('Saved as acme@files.example.com:2222');
+      await type(secret, 'pw');
+      await act(async () => {
+        el.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true }));
+      });
+      expect(createServer.mock.calls[0][0]).toEqual({
+        host: 'files.example.com',
+        port: 2222,
+        user: 'acme',
+        auth: 'password',
+        secret: 'pw',
+      });
+    });
+
+    it('is not split while typing, only when the field is left', async () => {
+      const { el, host, user } = await open();
+      await type(host, 'acme@files.example.com');
+      expect(host.value).toBe('acme@files.example.com');
+      expect(el.querySelector('[role="status"]')).toBeNull();
+      expect(save().disabled).toBe(true);
+      await blur(host);
+      expect([host.value, user.value]).toEqual(['files.example.com', 'acme']);
+    });
+
+    it('names a value it replaced, and moves a password to the Password field', async () => {
+      const { el, host, user, secret } = await open();
+      await type(user, 'acme-ops');
+      await paste(host, 'sftp://acme:s3cret@files.example.com');
+      expect(user.value).toBe('acme');
+      expect(secret.value).toBe('s3cret');
+      const notice = el.querySelector('[role="status"]')!.textContent!;
+      expect(notice).toContain('User acme, replacing acme-ops');
+      expect(notice).toContain('moved to the Password field');
+      expect(notice).not.toContain('s3cret');
+    });
+
+    it('refuses another protocol and keeps Save off', async () => {
+      const { el, host, user, secret } = await open();
+      await type(user, 'acme');
+      await type(secret, 'pw');
+      await paste(host, 'ftp://files.example.com');
+      expect(host.value).toBe('ftp://files.example.com');
+      expect(el.querySelector('[role="status"]')!.textContent).toContain('ftp:// is not SFTP');
+      expect(save().disabled).toBe(true);
+    });
+  });
 });
 
 describe('browsing a server', () => {

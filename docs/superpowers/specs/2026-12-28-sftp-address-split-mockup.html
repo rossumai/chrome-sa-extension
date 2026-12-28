@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SFTP: add server, address splitting</title>
+<style>
+  :root {
+    --bg-base: #f1f1f5; --bg-card: #ffffff; --bg-input: #ffffff; --bg-hover: #e8e8ee;
+    --text-primary: #1a1a24; --text-secondary: #7a7a8c; --border: #dcdce4;
+    --accent: #4270db; --accent-hover: #3560c5;
+    --warning-bg: #fef3c7; --warning-fg: #92400e; --warning-border: #fde68a;
+    --danger: #cc3333; --danger-bg: #fef2f2; --danger-fg: #991b1b; --danger-border: #fecaca;
+    --info-bg: #eaf1fd; --info-fg: #1e40af; --info-border: #c7daf8;
+    --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    --radius: 6px; --shadow: 0 1px 3px rgba(0,0,0,.06);
+  }
+  html.dark {
+    --bg-base: #12121e; --bg-card: #1a1a2e; --bg-input: #0d0d18; --bg-hover: #2a2a3e;
+    --text-primary: #dddde8; --text-secondary: #8888a0; --border: #333348;
+    --accent: #5b8af0; --accent-hover: #6d9aff;
+    --warning-bg: #3a2f10; --warning-fg: #f59e0b; --warning-border: #4a3a10;
+    --danger: #ef5555; --danger-bg: #2a1515; --danger-fg: #fca5a5; --danger-border: #4a2020;
+    --info-bg: #15233f; --info-fg: #93b4f5; --info-border: #294063;
+    --shadow: 0 1px 3px rgba(0,0,0,.3);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg-base); color: var(--text-primary);
+    font: 13px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; }
+
+  /* page chrome for the review, not part of the design */
+  .review { max-width: 1240px; margin: 0 auto; padding: 32px 24px 64px; }
+  .review > header { display: flex; align-items: baseline; gap: 16px; margin-bottom: 6px; }
+  .review h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+  .review .lead { margin: 0 0 28px; color: var(--text-secondary); max-width: 80ch; }
+  .theme { margin-left: auto; }
+  .grid { display: grid; grid-template-columns: 560px 1fr; gap: 40px; align-items: start; }
+  .col-title { font-size: 13px; font-weight: 600; margin: 0 0 10px; }
+  .col-sub { color: var(--text-secondary); margin: -6px 0 12px; font-size: 12px; }
+  .states { display: grid; gap: 28px; }
+  .state p.why { margin: 8px 0 0; color: var(--text-secondary); font-size: 12px; max-width: 64ch; }
+  .try { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+  .try button { font: 11px var(--font-mono); padding: 3px 8px; border-radius: 5px;
+    border: 1px dashed var(--border); background: transparent; color: var(--text-secondary); cursor: pointer; }
+  .try button:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+
+  /* ---- the design: matches ServerForm.module.css and src/ui/* ---- */
+  .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
+  .title { padding: 14px 18px 0; font-size: 15px; font-weight: 600; }
+  .body { padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .row { display: grid; grid-template-columns: 1fr 88px; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .label { font-size: 11px; font-weight: 600; }
+  .input { padding: 5px 10px; border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--bg-input); color: var(--text-primary); font: 12px var(--font-mono);
+    outline: none; transition: border-color .15s, background-color 1.4s ease-out; width: 100%; }
+  .input:focus { border-color: var(--accent); }
+  .input.is-filled { background: var(--info-bg); border-color: var(--info-border); transition: none; }
+  .input.is-bad { border-color: var(--danger); }
+  .input::placeholder { color: var(--text-secondary); opacity: .8; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; align-self: flex-start; }
+  .seg button { padding: 4px 9px; font: 11px/1.4 var(--font-sans); border: 0; border-right: 1px solid var(--border);
+    background: var(--bg-card); color: var(--text-primary); cursor: pointer; }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+  .note { margin: 0; font-size: 11px; color: var(--text-secondary); max-width: 64ch; }
+
+  /* new: the split notice, tied to the address row it explains */
+  .split { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start;
+    margin-top: -4px; padding: 8px 10px; border-radius: var(--radius); font-size: 12px;
+    background: var(--info-bg); border: 1px solid var(--info-border); color: var(--info-fg); }
+  .split.is-warn { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-fg); }
+  .split.is-error { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-fg); }
+  .split svg { margin-top: 2px; }
+  .split code { font: 11.5px var(--font-mono); }
+  .split ul { margin: 2px 0 0; padding-left: 16px; }
+  .split li { margin: 1px 0; }
+  .btn:focus-visible, .seg button:focus-visible, .try button:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* new: the footer says what will be saved, in the server list's own format */
+  .foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); }
+  .saved-as { margin-right: auto; font-size: 11px; color: var(--text-secondary); min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .saved-as span { font: 12px var(--font-mono); color: var(--text-primary); }
+  .btn { display: inline-flex; align-items: center; padding: 6px 14px; border: 1px solid var(--border);
+    border-radius: var(--radius); font: 500 12px var(--font-sans); cursor: pointer;
+    background: var(--bg-card); color: var(--text-primary); }
+  .btn:hover { background: var(--bg-hover); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn[disabled] { opacity: .5; cursor: default; }
+
+  @media (prefers-reduced-motion: reduce) { .input { transition: none; } }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="review">
+  <header>
+    <h1>SFTP: add a server from a pasted address</h1>
+    <button class="btn theme" id="theme">Dark</button>
+  </header>
+  <p class="lead">
+    The Host field accepts a whole address. When you paste one, or leave the field, the form
+    splits it into host, port and user and says what it changed. Typing never changes a field: the split waits until you leave Host.
+    On the left is a working prototype; on the right are the states it can reach.
+  </p>
+
+  <div class="grid">
+    <section>
+      <h2 class="col-title">Try it</h2>
+      <p class="col-sub">Paste into Host, or click an example below to paste it.</p>
+      <div id="live"></div>
+      <div class="try" id="examples"></div>
+    </section>
+
+    <section>
+      <h2 class="col-title">States</h2>
+      <div class="states" id="states"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const ICON = {
+  info: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.8v.1" stroke-linecap="round"/></svg>',
+  warn: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2 14.5 13.5h-13z" stroke-linejoin="round"/><path d="M8 6.5v3.2M8 11.6v.1" stroke-linecap="round"/></svg>',
+};
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+// The parsing rule the real form would use (a pure function in servers.ts).
+// Splits only when the text clearly is an address: a scheme, a user@, or a trailing :port.
+function parseAddress(raw) {
+  const text = raw.trim();
+  const m = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:([^:@\/]*)(?::([^@\/]*))?@)?(\[[^\]]+\]|[^:\/@\s]+)(?::([^\/]*))?(\/.*)?$/i.exec(text);
+  if (!m) return null;
+  const [, scheme, user, password, host, port, path] = m;
+  if (!scheme && user === undefined && port === undefined) return null; // a plain host
+  if (scheme && !/^(sftp|ssh)$/i.test(scheme)) return { refused: scheme.toLowerCase() };
+  if (port !== undefined && !/^\d{1,5}$/.test(port)) return { badPort: port, text };
+  if (port !== undefined && (+port < 1 || +port > 65535)) return { badPort: port, text };
+  const shown = password ? text.replace(':' + password + '@', ':••••@') : text;
+  return { text: shown, scheme, host, port, user: user !== undefined ? dec(user) : undefined,
+           password: password !== undefined ? dec(password) : undefined,
+           path: path && path !== '/' ? path : undefined };
+}
+
+function form(el, initial = {}, opts = {}) {
+  const s = { host: '', port: '22', user: '', auth: 'password', secret: '', notice: null, filled: [], ...initial };
+
+  function apply(fromPaste) {
+    const p = parseAddress(s.host);
+    if (!p) { if (s.notice?.kind !== 'info') s.notice = null; return render(); }
+    if (p.refused) {
+      s.notice = { kind: 'error', html: `<code>${esc(p.refused)}://</code> is not SFTP. This app connects over SFTP only; ask for the server's SFTP address.` };
+      return render();
+    }
+    if (p.badPort) {
+      s.notice = { kind: 'error', html: `The port <code>${esc(p.badPort)}</code> in the address is not a number from 1 to 65535. Fix it in Host, or type the port in Port.` };
+      return render();
+    }
+    const before = { host: s.host, port: s.port, user: s.user, secret: s.secret };
+    const lines = [], filled = ['host'];
+    s.host = p.host;
+    if (p.port !== undefined) {
+      if (s.port !== p.port) lines.push(`Port <code>${esc(p.port)}</code>${before.port && before.port !== '22' ? `, replacing <code>${esc(before.port)}</code>` : ''}`);
+      s.port = p.port; filled.push('port');
+    }
+    if (p.user !== undefined && p.user !== '') {
+      lines.push(`User <code>${esc(p.user)}</code>${before.user && before.user !== p.user ? `, replacing <code>${esc(before.user)}</code>` : ''}`);
+      s.user = p.user; filled.push('user');
+    }
+    if (p.password !== undefined && p.password !== '') {
+      s.auth = 'password'; s.secret = p.password; filled.push('secret');
+      lines.push('The password, moved to the Password field');
+    }
+    if (p.path) lines.push(`The folder <code>${esc(p.path)}</code> is not saved; open it after the server is added`);
+    s.filled = filled;
+    s.notice = { kind: 'info', html: `Split <code>${esc(p.text)}</code> into the fields.${lines.length ? `<ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul>` : ''}` };
+    render();
+    if (fromPaste !== 'static') setTimeout(() => { s.filled = []; render(); }, 60);
+  }
+
+  function render() {
+    const focused = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    const portOk = /^\d+$/.test(s.port) && +s.port > 0 && +s.port < 65536;
+    const valid = s.host.trim() && !/[\/@]|:\/\//.test(s.host.trim()) && s.user.trim() && portOk && s.secret && s.notice?.kind !== 'error';
+    const saved = s.host.trim() && s.user.trim() && portOk && !/[\/@]/.test(s.host)
+      ? `Saved as <span>${esc(s.user.trim())}@${esc(s.host.trim())}:${esc(s.port)}</span>` : '';
+    const cls = (k) => 'input' + (s.filled.includes(k) ? ' is-filled' : '') + (k === 'host' && s.notice?.kind === 'error' ? ' is-bad' : '');
+    el.innerHTML = `
+      <form class="card" autocomplete="off" onsubmit="return false">
+        <div class="title">Add server</div>
+        <div class="body">
+          <div class="row">
+            <label class="field"><span class="label">Host</span>
+              <input data-k="host" class="${cls('host')}" value="${esc(s.host)}" placeholder="sftp.example.com" spellcheck="false"></label>
+            <label class="field"><span class="label">Port</span>
+              <input data-k="port" class="${cls('port')}" value="${esc(s.port)}" inputmode="numeric"></label>
+          </div>
+          ${s.notice ? `<div class="split ${s.notice.kind === 'error' ? 'is-error' : ''}" role="status">
+              ${s.notice.kind === 'error' ? ICON.warn : ICON.info}
+              <div>${s.notice.html}</div>
+            </div>` : ''}
+          <label class="field"><span class="label">User</span>
+            <input data-k="user" class="${cls('user')}" value="${esc(s.user)}" spellcheck="false"></label>
+          <div class="seg" role="group" aria-label="Sign-in method">
+            <button type="button" data-auth="password" aria-pressed="${s.auth === 'password'}">Password</button>
+            <button type="button" data-auth="key" aria-pressed="${s.auth === 'key'}">Private key</button>
+          </div>
+          <label class="field"><span class="label">${s.auth === 'key' ? 'Private key' : 'Password'}</span>
+            <input data-k="secret" class="${cls('secret')}" type="password" value="${esc(s.secret)}"></label>
+          <p class="note">The password is saved as a secret of this server's helper hook in the org. Nobody can read it back, not even an admin, but anyone who can open the Console for this org can use the server.</p>
+        </div>
+        <div class="foot">
+          <div class="saved-as">${saved}</div>
+          <button type="button" class="btn">Cancel</button>
+          <button type="button" class="btn btn-primary" ${valid ? '' : 'disabled'}>Save and open</button>
+        </div>
+      </form>`;
+    if (opts.static) { el.querySelectorAll('input,button').forEach((n) => (n.tabIndex = -1)); return; }
+    el.querySelectorAll('input[data-k]').forEach((i) => {
+      i.addEventListener('input', () => {
+        s[i.dataset.k] = i.value;
+        if (i.dataset.k === 'host' && s.notice) { s.notice = null; el.querySelector('.split')?.remove(); i.classList.remove('is-bad'); }
+        refreshFoot();
+      });
+      if (i.dataset.k === 'host') {
+        i.addEventListener('paste', () => setTimeout(() => { s.host = i.value; apply(true); el.querySelector('[data-k=host]').focus(); }));
+        i.addEventListener('blur', () => { if (!i.isConnected || s.notice) return; s.host = i.value; apply(false); });
+      }
+    });
+    el.querySelectorAll('[data-auth]').forEach((b) => b.addEventListener('click', () => { s.auth = b.dataset.auth; render(); }));
+    if (focused) { const f = el.querySelector(`[data-k=${focused}]`); f?.focus(); f?.setSelectionRange?.(f.value.length, f.value.length); }
+  }
+  function refreshFoot() {
+    const portOk = /^\d+$/.test(s.port) && +s.port > 0 && +s.port < 65536;
+    const hostOk = s.host.trim() && !/[\/@]|:\/\//.test(s.host.trim());
+    el.querySelector('.saved-as').innerHTML = hostOk && s.user.trim() && portOk
+      ? `Saved as <span>${esc(s.user.trim())}@${esc(s.host.trim())}:${esc(s.port)}</span>` : '';
+    el.querySelector('.btn-primary').disabled = !(hostOk && s.user.trim() && portOk && s.secret && s.notice?.kind !== 'error');
+  }
+
+  render();
+  if (opts.paste) { s.host = opts.paste; apply('static'); }
+  return { paste(v) { Object.assign(s, { host: v, notice: null }); apply(true); } };
+}
+
+// live prototype
+const live = form(document.getElementById('live'));
+const examples = ['sftp://acme@files.example.com:2222/inbound', 'acme@files.example.com', 'files.example.com:2200',
+  'sftp://acme:s3cret@files.example.com', 'ftp://files.example.com', 'sftp://files.example.com:22x'];
+const ex = document.getElementById('examples');
+examples.forEach((v) => { const b = document.createElement('button'); b.textContent = v; b.onclick = () => live.paste(v); ex.append(b); });
+
+// static states
+const STATES = [
+  { title: 'A full address, pasted into an empty form',
+    why: 'Each value goes to its own field, and the filled fields flash once in the info tint. The notice lists exactly what moved, so nothing changes silently. Every field stays editable, so a wrong split is fixed by typing. The footer shows the address in the format the server list uses.',
+    paste: 'sftp://acme@files.example.com:2222/inbound' },
+  { title: 'The address disagrees with what you already typed',
+    why: 'The pasted address wins, because it is the newer input. The notice names the value it replaced, so you can type it back.',
+    initial: { user: 'acme-ops', secret: 'x' }, paste: 'sftp://acme@files.example.com' },
+  { title: 'Not an SFTP address',
+    why: 'ftp:// and https:// are other protocols, so stripping the scheme would hide a real mistake. The form refuses the address and Save stays off.',
+    paste: 'ftp://files.example.com' },
+];
+const host = document.getElementById('states');
+STATES.forEach((st) => {
+  const wrap = document.createElement('div'); wrap.className = 'state';
+  wrap.innerHTML = `<h3 class="col-title">${st.title}</h3><div></div><p class="why">${st.why}</p>`;
+  host.append(wrap);
+  form(wrap.querySelector('div'), st.initial, { static: true, paste: st.paste });
+});
+
+document.getElementById('theme').onclick = (e) => {
+  const dark = document.documentElement.classList.toggle('dark');
+  e.target.textContent = dark ? 'Light' : 'Dark';
+};
+</script>
+</body>
+</html>

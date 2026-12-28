@@ -1014,7 +1014,8 @@ older ones as history. Currently authoritative per area:
 - **Release automation** — `2026-06-12-chrome-web-store-auto-release-design.md`
 - **API calls and 429s** — `2026-10-13-api-call-reduction-design.md` (the Inspector request
   scope, Galaxy's abort on 429, the popup's background checks)
-- **SFTP** — `2026-11-20-sftp-console-app-design.md`
+- **SFTP** — `2026-12-28-sftp-address-split-design.md` (a pasted `sftp://user@host:port`
+  split into the form's fields), a delta on `2026-11-20-sftp-console-app-design.md`
 - **In-app help** — `2026-11-03-app-help-drawer-design.md` (the floating help window: its last section, "Delta, 2026-11-03", replaces the drawer)
 
 ## Localpages divergence

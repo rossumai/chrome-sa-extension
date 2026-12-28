@@ -3,6 +3,7 @@ import {
   addressOf,
   createBody,
   editBody,
+  parseAddress,
   pinBody,
   serverFromHook,
   type ServerInput,
@@ -128,5 +129,56 @@ describe('the helper code', () => {
   it("caps the connect well under Rossum's 30 s, for all addresses together", () => {
     expect(HELPER_CODE).toContain('CONNECT_TIMEOUT = 10');
     expect(HELPER_CODE).toContain('CONNECT_TIMEOUT / len(addresses)');
+  });
+});
+
+describe('parseAddress', () => {
+  it('leaves a plain host, an empty field and a bare IPv6 address alone', () => {
+    expect(parseAddress(' sftp.example.com ')).toBeNull();
+    expect(parseAddress('')).toBeNull();
+    expect(parseAddress('2001:db8::1')).toBeNull();
+  });
+
+  it('splits a full address into host, port, user and path', () => {
+    expect(parseAddress(' sftp://acme@files.example.com:2222/inbound ')).toEqual({
+      kind: 'split',
+      shown: 'sftp://acme@files.example.com:2222/inbound',
+      host: 'files.example.com',
+      port: 2222,
+      user: 'acme',
+      password: undefined,
+      path: '/inbound',
+    });
+  });
+
+  it('splits an address without a scheme, and accepts ssh:// in any case', () => {
+    expect(parseAddress('acme@files.example.com')).toMatchObject({
+      host: 'files.example.com',
+      user: 'acme',
+      port: undefined,
+    });
+    expect(parseAddress('files.example.com:2200')).toMatchObject({
+      host: 'files.example.com',
+      port: 2200,
+      user: undefined,
+    });
+    expect(parseAddress('SSH://files.example.com/')).toMatchObject({
+      host: 'files.example.com',
+      path: undefined,
+    });
+  });
+
+  it('takes a password out of the address and masks it in what is shown', () => {
+    expect(parseAddress('sftp://acme:s%40cret@files.example.com')).toMatchObject({
+      user: 'acme',
+      password: 's@cret',
+      shown: 'sftp://acme:\u2022\u2022\u2022\u2022@files.example.com',
+    });
+  });
+
+  it('refuses another protocol and a port that is not a port', () => {
+    expect(parseAddress('ftp://files.example.com')).toEqual({ kind: 'refused', scheme: 'ftp' });
+    expect(parseAddress('sftp://files.example.com:22x')).toEqual({ kind: 'badPort', port: '22x' });
+    expect(parseAddress('files.example.com:70000')).toEqual({ kind: 'badPort', port: '70000' });
   });
 });

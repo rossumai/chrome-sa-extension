@@ -57,8 +57,84 @@
 
 .foot {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 18px;
   border-top: 1px solid var(--border);
+}
+
+/* What the footer's Save would write, in the server list's own `user@host:port` format. */
+.savedAs {
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.savedAs .mono {
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+/* A field a split filled flashes in the info tint, then fades back. Under .field so these beat
+   the shared .input (and its :focus border) however the module sheets are ordered. */
+.field .fades {
+  transition:
+    border-color 0.15s,
+    background-color 1.4s ease-out;
+}
+
+.field .fades.filled {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  transition: none;
+}
+
+.field .bad {
+  border-color: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .field .fades {
+    transition: none;
+  }
+}
+
+/* The notice under the Host row: what a split moved (info), or why the address was refused. */
+.split {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 8px;
+  align-items: start;
+  margin-top: -4px;
+  padding: 8px 10px;
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius);
+  background: var(--info-bg);
+  color: var(--info-fg);
+  font-size: 12px;
+}
+
+.split svg {
+  margin-top: 2px;
+}
+
+.split code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.split ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+
+.splitError {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
 }
