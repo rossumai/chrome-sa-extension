@@ -30,9 +30,9 @@ export function isValidApp(v: unknown): v is AppId {
   );
 }
 
-// The apps behind the experimental gate (`gated: true` in apps.tsx): the Academy, the rdc
-// proof of concept and SFTP. Everything else, Mr. Fabry included, is always available.
-const GATED_APPS: readonly AppId[] = ['academy', 'rdc', 'sftp'];
+// The apps behind the experimental gate (`gated: true` in apps.tsx): the Academy and the rdc
+// proof of concept. Everything else, Mr. Fabry and SFTP included, is always available.
+const GATED_APPS: readonly AppId[] = ['academy', 'rdc'];
 
 export function isGatedApp(app: AppId): boolean {
   return GATED_APPS.includes(app);

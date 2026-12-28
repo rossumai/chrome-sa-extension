@@ -519,8 +519,8 @@ opened, because its form, log and a deploy in flight live in component state.
   it, because tsc must pass without the package. For the same reason the glue is loaded at
   run time with `import(chrome.runtime.getURL(…))`, which esbuild leaves alone in the iife
   bundle.
-- **SFTP** (`src/sftp/`) — browse the SFTP servers an org imports from and exports to, behind
-  `experimentalUnlocked` like the Academy and rdc. **An extension cannot open a TCP socket**
+- **SFTP** (`src/sftp/`) — browse the SFTP servers an org imports from and exports to.
+  Public, with no badge: the experimental gate was removed (2026-12-28). **An extension cannot open a TCP socket**
   (`chrome.sockets` is Chrome Apps only, Direct Sockets is for Isolated Web Apps, and `fetch`
   speaks HTTP), so every SFTP call runs in a **helper hook** in the connected org: a function
   hook (`helperCode.ts`, Python 3.12), active, subscribed to `invocation.manual` ONLY and
@@ -739,7 +739,7 @@ Enforced by tests, not by convention. Do not weaken them.
   `dataset-mgmt-suggest`, `track-viewed` and `dev-mode-chip` are always on, with no toggle and
   no key.
 - **The one gate** — `experimentalUnlocked`: 5 quick clicks on the popup's version hash, hiding
-  the rail apps marked `gated` in `apps.tsx` (Academy, rdc, SFTP), mirrored live via `chrome.storage.onChanged`.
+  the rail apps marked `gated` in `apps.tsx` (Academy, rdc), mirrored live via `chrome.storage.onChanged`.
 - **Auth staging** — `consoleAuth_<uuid>`: single-use, 24h TTL, removed on read.
 - **Global prefs** — `mdhPipelineWidth`, `mdhSidebarWidth`, `mdhUploadsColumnWidths`,
   `mdhOverviewChartsScale`, `mdhResultsView`, `mdhStages*`, `mdhStatsMode`,

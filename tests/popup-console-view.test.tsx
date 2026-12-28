@@ -94,6 +94,7 @@ describe('ConsoleView — the app list', () => {
       'Data',
       'Audit',
       'CIB',
+      'SFTP',
       'Builder',
       'Inspector',
       'Fabry',
@@ -104,11 +105,11 @@ describe('ConsoleView — the app list', () => {
     expect(document.body.textContent).toContain('Switch app in this tab');
   });
 
-  it('adds Academy, rdc and SFTP when unlocked', () => {
+  it('adds Academy and rdc when unlocked', () => {
     mount({ unlocked: true });
     expect(rows()).toHaveLength(10);
-    expect(rows()[8].textContent).toContain('Deployments between orgs');
-    expect(rows()[9].textContent).toContain('Browse SFTP servers');
+    expect(rows()[8].textContent).toContain('Onboarding training');
+    expect(rows()[9].textContent).toContain('Deployments between orgs');
     // Keys 1-9 only: the tenth app is reached by a click.
     expect(rows()[9].querySelector(`.${offCss.offsiteKbd}`)!.textContent).toBe('');
   });
@@ -121,14 +122,14 @@ describe('ConsoleView — the app list', () => {
 
   it('switches that Console tab on a click, and closes', () => {
     mount();
-    rows()[6].click();
+    rows()[7].click();
     expect(view.dispatchEvent.mock.calls[0][0].detail).toBe('galaxy');
     expect(window.close).toHaveBeenCalled();
   });
 
   it('switches with a digit', () => {
     mount();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: '4' }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '5' }));
     expect(view.dispatchEvent.mock.calls[0][0].detail).toBe('builder');
   });
 
