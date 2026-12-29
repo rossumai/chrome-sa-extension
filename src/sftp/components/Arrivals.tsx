@@ -1,6 +1,7 @@
 // The arrival strip: the folder's files per day over the last two weeks, with the weekdays
 // that had none called out. Clicking a day shows only its files; clicking it again shows all.
 import { h } from 'preact';
+import { useMemo } from 'preact/hooks';
 import { arrivalDays, gapDays, sameDay, DAYS, type Entry } from '../arrivals.js';
 import styles from './Arrivals.module.css';
 import ctl from '../../ui/controls.module.css';
@@ -18,7 +19,10 @@ const longDay = (d: Date) =>
 const MAX_TICKS = 8;
 
 export default function Arrivals({ entries, now, day, onDay }: Props) {
-  const days = arrivalDays(entries, now);
+  // The parent re-renders every second while a call runs; a large folder is counted only when it
+  // or the day changes.
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const days = useMemo(() => arrivalDays(entries, now), [entries, today]);
   const gaps = gapDays(days);
   const count = days.reduce((n, d) => n + d.files.length, 0);
   const gapNote =

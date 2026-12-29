@@ -8,6 +8,7 @@ import {
   joinPath,
   orderEntries,
   parentOf,
+  rowWindow,
   segmentsOf,
 } from '../src/sftp/format.js';
 import { joinParts, partPathOf, rangesOf } from '../src/sftp/transfer.js';
@@ -169,6 +170,18 @@ describe('the file order', () => {
     expect(firstSort('name')).toEqual({ key: 'name', desc: false });
     expect(firstSort('size')).toEqual({ key: 'size', desc: true });
     expect(firstSort('mtime')).toEqual({ key: 'mtime', desc: true });
+  });
+});
+
+describe('the rows a large folder draws', () => {
+  it('draws the rows in view and the overscan on each side', () => {
+    expect(rowWindow(10_000, 0, 330, 33, 5)).toEqual({ start: 0, end: 15 });
+    expect(rowWindow(10_000, 3300, 330, 33, 5)).toEqual({ start: 95, end: 115 });
+  });
+
+  it('stops at the last row', () => {
+    expect(rowWindow(100, 3000, 330, 33, 5)).toEqual({ start: 85, end: 100 });
+    expect(rowWindow(100, 99_999, 330, 33, 5)).toEqual({ start: 100, end: 100 });
   });
 });
 

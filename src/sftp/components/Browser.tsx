@@ -6,7 +6,7 @@
 // successful call pins the server's host key (and refreshes stale helper code); a later key
 // change stops every call until the user trusts the new key.
 import { h, Fragment } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { closeModal, confirmModal, promptModal } from '../../ui/Modal.jsx';
 import { errorText } from '../../net/rateLimit.js';
 import FilterInput from '../../ui/FilterInput.jsx';
@@ -35,8 +35,10 @@ import {
   formatSize,
   formatWhen,
   joinPath,
+  WINDOW_FROM,
   orderEntries,
   parentOf,
+  rowWindow,
   segmentsOf,
   type Sort,
   type SortKey,
@@ -153,6 +155,22 @@ export default function Browser({
   const [sort, setSort] = useState<Sort | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  // A large folder draws only the rows in view: what is scrolled past, how much shows, and one
+  // row's height, measured once it is drawn.
+  const wrap = useRef<HTMLDivElement | null>(null);
+  const [view, setView] = useState({ top: 0, height: 0 });
+  const [rowHeight, setRowHeight] = useState(0);
+  const measure = () => {
+    const el = wrap.current;
+    if (el) setView({ top: el.scrollTop, height: el.clientHeight });
+  };
+  useEffect(() => {
+    measure();
+    if (typeof ResizeObserver === 'undefined' || !wrap.current) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(wrap.current);
+    return () => ro.disconnect();
+  }, []);
 
   // The elapsed seconds on the busy line.
   useEffect(() => {
@@ -439,13 +457,26 @@ export default function Browser({
   const open = (e: Entry) => (e.dir ? load(joinPath(dir, e.name)) : setSelected(e));
 
   const q = filter.trim().toLowerCase();
-  const visible = orderEntries(
-    (entries ?? []).filter(
-      (e) =>
-        (!q || e.name.toLowerCase().includes(q)) && (!day || (!e.dir && sameDay(dayOf(e), day))),
-    ),
-    sort,
+  // Sorting a large folder is the costly part of a render, so it runs only when its inputs change,
+  // not on every tick of the busy line.
+  const visible = useMemo(
+    () =>
+      orderEntries(
+        (entries ?? []).filter(
+          (e) =>
+            (!q || e.name.toLowerCase().includes(q)) &&
+            (!day || (!e.dir && sameDay(dayOf(e), day))),
+        ),
+        sort,
+      ),
+    [entries, q, day, sort],
   );
+  const windowed = visible.length > WINDOW_FROM;
+  // jsdom has no layout, so with no measured height a large folder shows its first rows.
+  const { start, end } = windowed
+    ? rowWindow(visible.length, view.top, view.height || 800, rowHeight || 32)
+    : { start: 0, end: visible.length };
+  const rows = visible.slice(start, end);
   // The default order reads as Modified, newest first, since that is how the files run.
   const shown: Sort = sort ?? { key: 'mtime', desc: true };
   const header = (key: SortKey, label: string, cls?: string) => (
@@ -559,6 +590,8 @@ export default function Browser({
 
         <div
           class={styles.tableWrap}
+          ref={wrap}
+          onScroll={windowed ? measure : undefined}
           onDragOver={(e) => {
             if (entries === null) return;
             e.preventDefault();
@@ -646,6 +679,11 @@ export default function Browser({
                   </td>
                 </tr>
               )}
+              {start > 0 && (
+                <tr aria-hidden="true" class={styles.spacer}>
+                  <td colSpan={4} style={{ height: `${start * (rowHeight || 32)}px` }} />
+                </tr>
+              )}
               {entries === null ? null : visible.length === 0 ? (
                 <tr>
                   <td colSpan={4} class={styles.empty}>
@@ -655,9 +693,16 @@ export default function Browser({
                   </td>
                 </tr>
               ) : (
-                visible.map((e) => (
+                rows.map((e, i) => (
                   <tr
                     key={e.name}
+                    ref={
+                      windowed && i === 0 && !rowHeight
+                        ? (el: HTMLTableRowElement | null) => {
+                            if (el?.offsetHeight) setRowHeight(el.offsetHeight);
+                          }
+                        : undefined
+                    }
                     class={styles.row + (selected?.name === e.name ? ' ' + styles.selected : '')}
                     tabIndex={0}
                     onClick={() => open(e)}
@@ -710,6 +755,14 @@ export default function Browser({
                     </td>
                   </tr>
                 ))
+              )}
+              {end < visible.length && (
+                <tr aria-hidden="true" class={styles.spacer}>
+                  <td
+                    colSpan={4}
+                    style={{ height: `${(visible.length - end) * (rowHeight || 32)}px` }}
+                  />
+                </tr>
               )}
             </tbody>
           </table>

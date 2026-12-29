@@ -418,3 +418,9 @@
   font-size: 15px;
   line-height: 1;
 }
+
+/* Stands in for the rows of a large folder that are scrolled out of view. */
+.table .spacer td {
+  padding: 0;
+  border: none;
+}

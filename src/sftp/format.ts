@@ -37,6 +37,9 @@ export function formatWhen(mtime: number, now: Date): string {
   return t.getFullYear() === now.getFullYear() ? `${date} ${hm}` : `${date} ${t.getFullYear()}`;
 }
 
+// The order of `localeCompare` with no arguments, many times faster over a large folder.
+const collator = new Intl.Collator();
+
 export type SortKey = 'name' | 'size' | 'mtime';
 export type Sort = { key: SortKey; desc: boolean };
 
@@ -52,7 +55,7 @@ export function orderEntries<T extends { name: string; size: number; mtime: numb
   entries: T[],
   sort: Sort | null,
 ): T[] {
-  const byName = (a: T, b: T) => a.name.localeCompare(b.name);
+  const byName = (a: T, b: T) => collator.compare(a.name, b.name);
   return [...entries].sort((a, b) => {
     if (a.dir !== b.dir) return a.dir ? -1 : 1;
     if (!sort) return a.dir ? byName(a, b) : b.mtime - a.mtime;
@@ -61,4 +64,24 @@ export function orderEntries<T extends { name: string; size: number; mtime: numb
     const c = sort.key === 'size' ? a.size - b.size : a.mtime - b.mtime;
     return (sort.desc ? -c : c) || byName(a, b);
   });
+}
+
+/** Folders over this many rows draw only the rows in view (`rowWindow`). */
+export const WINDOW_FROM = 300;
+
+/**
+ * The rows a list of `count` rows of `rowHeight` px draws while `top` px of it are scrolled past
+ * and `height` px are in view, plus `overscan` rows each side so a fast scroll shows no gap.
+ */
+export function rowWindow(
+  count: number,
+  top: number,
+  height: number,
+  rowHeight: number,
+  overscan = 30,
+): { start: number; end: number } {
+  // `top` can be past the end for a moment, when a filter shortens a list scrolled far down.
+  const start = Math.min(count, Math.max(0, Math.floor(top / rowHeight) - overscan));
+  const end = Math.min(count, Math.ceil((top + height) / rowHeight) + overscan);
+  return { start, end: Math.max(start, end) };
 }

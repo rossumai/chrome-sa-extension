@@ -29,6 +29,9 @@ import paramiko
 
 CHUNK_BYTES = 3 * 1024 * 1024
 MAX_CHILDREN = 25
+# Names listed for subfolders, at most: a Lambda answer is capped near 6 MB, ~80 bytes a name.
+MAX_CHILD_ENTRIES = 20000
+PIPELINE = 64
 CONNECT_TIMEOUT = 10
 
 
@@ -93,16 +96,81 @@ def _join(path, name):
     return name if path in ("", ".") else path.rstrip("/") + "/" + name
 
 
+class _Replies:
+    def __init__(self):
+        self.got = {}
+
+    def _async_response(self, t, msg, num):
+        self.got[num] = (t, msg)
+
+
+def _reply(sftp, replies, num):
+    while num not in replies.got:
+        sftp._read_response()
+    return replies.got.pop(num)
+
+
+# Lists several folders at once. paramiko's listdir_attr waits for each READDIR answer before
+# sending the next, one round trip per ~100 names; this keeps up to PIPELINE requests in flight
+# across all the folders instead, which OpenSSH answers in order. It uses paramiko's internal
+# request API (stable across its 2.x and 3.x). Returns, per path, its attributes or the error.
+def _listdir_many(sftp, paths):
+    from paramiko.sftp import CMD_CLOSE, CMD_HANDLE, CMD_OPENDIR, CMD_READDIR, CMD_STATUS
+    from paramiko.sftp_attr import SFTPAttributes
+
+    replies = _Replies()
+    out = [None] * len(paths)
+    opens = [sftp._async_request(replies, CMD_OPENDIR, p) for p in paths]
+    handles = {}
+    for i, num in enumerate(opens):
+        t, msg = _reply(sftp, replies, num)
+        if t == CMD_HANDLE:
+            handles[i] = msg.get_binary()
+            out[i] = []
+        else:
+            try:
+                sftp._convert_status(msg)
+                out[i] = IOError("The folder could not be listed.")
+            except Exception as e:
+                out[i] = e
+    pending = []  # (request number, folder index), oldest first
+    done = set()
+    while len(done) < len(handles) or pending:
+        # Fill the pipeline round-robin, so one large folder does not hold up the others.
+        active = [i for i in handles if i not in done]
+        while active and len(pending) < PIPELINE:
+            for i in active[: PIPELINE - len(pending)]:
+                pending.append((sftp._async_request(replies, CMD_READDIR, handles[i]), i))
+        num, i = pending.pop(0)
+        t, msg = _reply(sftp, replies, num)
+        if t == CMD_STATUS:
+            done.add(i)
+            continue
+        for _ in range(msg.get_int()):
+            name = msg.get_text()
+            msg.get_text()
+            attr = SFTPAttributes._from_msg(msg, name)
+            if name not in (".", ".."):
+                out[i].append(attr)
+    for num in [sftp._async_request(replies, CMD_CLOSE, h) for h in handles.values()]:
+        _reply(sftp, replies, num)
+    return out
+
+
 def _list(sftp, path, depth):
-    entries = [_entry(a) for a in sftp.listdir_attr(path)]
+    [first] = _listdir_many(sftp, [path])
+    if isinstance(first, Exception):
+        raise first
+    entries = [_entry(a) for a in first]
     out = {"entries": entries}
     if depth > 0:
-        children = {}
-        for e in [e for e in entries if e["dir"] and e["name"] not in (".", "..")][:MAX_CHILDREN]:
-            try:
-                children[e["name"]] = [_entry(a) for a in sftp.listdir_attr(_join(path, e["name"]))]
-            except Exception:
-                pass
+        names = [e["name"] for e in entries if e["dir"]][:MAX_CHILDREN]
+        children, room = {}, MAX_CHILD_ENTRIES
+        for name, attrs in zip(names, _listdir_many(sftp, [_join(path, n) for n in names])):
+            # A subfolder that would push the answer past its budget is listed when opened.
+            if not isinstance(attrs, Exception) and len(attrs) <= room:
+                children[name] = [_entry(a) for a in attrs]
+                room -= len(attrs)
         out["children"] = children
     return out
 

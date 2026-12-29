@@ -282,6 +282,35 @@ describe('browsing a server', () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
+  it('draws only the first rows of a large folder, in the picked order', async () => {
+    const files = Array.from({ length: 5000 }, (_, i) => ({
+      name: `f-${String(i).padStart(4, '0')}.csv`,
+      size: i,
+      mtime: ts(0) - i,
+      dir: false,
+    }));
+    const el = await mount(
+      <Browser
+        server={server(7, { host_key: 'ssh-ed25519 SHA256:k' })}
+        onServer={() => {}}
+        invoke={(async () => listing(files)) as any}
+        now={() => NOW}
+      />,
+    );
+    const drawn = () => [...el.querySelectorAll('tbody tr:not([aria-hidden])')];
+    expect(drawn().length).toBeLessThan(100);
+    expect(drawn()[0].textContent).toContain('f-0000.csv');
+    // The spacer stands in for every row not drawn, so the scroll range is the whole folder.
+    const spacer = el.querySelector('tbody tr[aria-hidden] td') as HTMLElement;
+    expect(parseInt(spacer.style.height)).toBe((5000 - drawn().length) * 32);
+
+    const size = [...el.querySelectorAll('th button')].find((b) =>
+      b.textContent?.includes('Size'),
+    )!;
+    await act(async () => (size as HTMLElement).click());
+    expect(drawn()[0].textContent).toContain('f-4999.csv');
+  });
+
   it('updates a stale helper before calling it, and shows the call while it runs', async () => {
     const stale = serverFromHook({
       ...server(7).raw,

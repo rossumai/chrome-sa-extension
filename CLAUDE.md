@@ -561,7 +561,14 @@ opened, because its form, log and a deploy in flight live in component state.
   what it does and the elapsed seconds (a transfer adds MB done and Cancel). Every listing is
   `depth: 1`: it brings its subfolders' listings too, kept for the visit, so opening a folder
   seen before shows it at once and refreshes it quietly ("Refreshing…" on the toolbar, no
-  card); an answer for a folder the user has since left only fills the cache. The first view
+  card); an answer for a folder the user has since left only fills the cache. **Large
+  folders**: the helper keeps up to 64 READDIR requests in flight across the folder and its
+  subfolders (`_listdir_many`, on paramiko's internal request API), because `listdir_attr` waits
+  one round trip per ~100 names — measured 2026-12-29 on OpenSSH 8.4 at ~160 ms away: 32,293
+  names in 3.5 s instead of 50 s, past Rossum's 30 s. Subfolders together bring at most 20,000
+  names (`MAX_CHILD_ENTRIES`, for the ~6 MB answer cap); one over the budget is listed when
+  opened. The table sorts and filters in a `useMemo` and draws only the rows in view above 300
+  (`rowWindow`, spacer rows for the rest): 50,000 rows render and sort in under 50 ms. The first view
   lists
   the org's servers (Add, Edit, Remove — Remove deletes the hook, never files); "SFTP servers"
   in the bar goes back to it, and there is no disconnect. Opening a server shows the arrival
