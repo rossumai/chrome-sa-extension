@@ -86,6 +86,13 @@ describe('a saved server is a helper hook', () => {
       serverFromHook(listed({ config: { runtime: 'python3.12', code: HELPER_CODE } }))!.stale,
     ).toBe(true);
   });
+
+  // Rossum stores a function's code without its trailing newline.
+  it('does not mark a helper whose code lost only its trailing newline', () => {
+    const code = HELPER_CODE.trimEnd();
+    const config = { code, third_party_library_pack: 'professional_services' };
+    expect(serverFromHook(listed({ config }))!.stale).toBe(false);
+  });
 });
 
 describe('editing and pinning', () => {

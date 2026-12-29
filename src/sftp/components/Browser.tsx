@@ -254,7 +254,10 @@ export default function Browser({
   const trustNewKey = async (hostKey: string) => {
     setError(null);
     try {
-      onServer(await pinServer(serverRef.current, hostKey));
+      // Set the ref now: the reload runs before the parent re-renders, and a stale helper's
+      // refresh would otherwise PATCH the old key back.
+      serverRef.current = await pinServer(serverRef.current, hostKey);
+      onServer(serverRef.current);
       await load(dir);
     } catch (e) {
       setError(e as HelperError);

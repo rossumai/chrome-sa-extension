@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { h, render } from 'preact';
+import { useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 import App from '../src/sftp/components/App.jsx';
 import Servers from '../src/sftp/components/Servers.jsx';
@@ -480,6 +481,46 @@ describe('browsing a server', () => {
     await act(async () => button(el, 'Trust the new key').click());
     await act(async () => {});
     expect(pinServer.mock.calls[0][1]).toBe('ssh-ed25519 SHA256:new');
+    expect(el.textContent).toContain('This folder is empty');
+  });
+
+  // The reload after Trust ran with the server from before it, so a stale helper's refresh
+  // PATCHed the OLD key back and the warning returned.
+  it('keeps a trusted key when the helper is refreshed on the next call', async () => {
+    let pinned: string | null = 'ssh-ed25519 SHA256:old';
+    const pinServer = vi.fn(async (s: Server, k: string | null) => {
+      pinned = k ?? s.hostKey;
+      return { ...server(7, { host_key: pinned }), stale: true };
+    });
+    const invoke = vi.fn(async (): Promise<Invocation> => {
+      if (pinned === 'ssh-ed25519 SHA256:new')
+        return { hostKey: pinned, results: [{ ok: true, entries: [] }] };
+      throw Object.assign(new Error("The server's host key changed."), {
+        hostKeyChanged: true,
+        hostKey: 'ssh-ed25519 SHA256:new',
+      });
+    });
+    let setServer: (s: Server) => void = () => {};
+    function Host() {
+      const [s, set] = useState<Server>({
+        ...server(7, { host_key: 'ssh-ed25519 SHA256:old' }),
+        stale: true,
+      });
+      setServer = set;
+      return (
+        <Browser
+          server={s}
+          onServer={(next) => setServer(next)}
+          invoke={invoke}
+          pinServer={pinServer}
+          now={() => NOW}
+        />
+      );
+    }
+    const el = await mount(<Host />);
+    await act(async () => button(el, 'Trust the new key').click());
+    for (let i = 0; i < 3; i++) await act(async () => {});
+    expect(pinned).toBe('ssh-ed25519 SHA256:new');
     expect(el.textContent).toContain('This folder is empty');
   });
 });

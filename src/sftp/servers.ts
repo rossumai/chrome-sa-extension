@@ -113,8 +113,10 @@ export function serverFromHook(hook: any): Server | null {
     user: s.user,
     auth: s.auth === 'key' ? 'key' : 'password',
     hostKey: typeof s.host_key === 'string' && s.host_key ? s.host_key : null,
+    // Rossum stores the code without its trailing newline, so compare without it.
     stale:
-      hook.config?.code !== HELPER_CODE || hook.config?.third_party_library_pack !== LIBRARY_PACK,
+      String(hook.config?.code ?? '').trimEnd() !== HELPER_CODE.trimEnd() ||
+      hook.config?.third_party_library_pack !== LIBRARY_PACK,
     raw: hook,
   };
 }
