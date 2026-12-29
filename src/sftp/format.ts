@@ -36,3 +36,29 @@ export function formatWhen(mtime: number, now: Date): string {
   const date = t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   return t.getFullYear() === now.getFullYear() ? `${date} ${hm}` : `${date} ${t.getFullYear()}`;
 }
+
+export type SortKey = 'name' | 'size' | 'mtime';
+export type Sort = { key: SortKey; desc: boolean };
+
+/** What a first click on a column sorts by: names A to Z, the biggest and the newest first. */
+export const firstSort = (key: SortKey): Sort => ({ key, desc: key !== 'name' });
+
+/**
+ * Folders always come first. With no column picked (`null`), folders go by name and files newest
+ * first. A picked column orders both groups, except Size, which folders do not have: they stay
+ * A to Z. Ties fall back to the name.
+ */
+export function orderEntries<T extends { name: string; size: number; mtime: number; dir: boolean }>(
+  entries: T[],
+  sort: Sort | null,
+): T[] {
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name);
+  return [...entries].sort((a, b) => {
+    if (a.dir !== b.dir) return a.dir ? -1 : 1;
+    if (!sort) return a.dir ? byName(a, b) : b.mtime - a.mtime;
+    if (sort.key === 'size' && a.dir) return byName(a, b);
+    if (sort.key === 'name') return sort.desc ? byName(b, a) : byName(a, b);
+    const c = sort.key === 'size' ? a.size - b.size : a.mtime - b.mtime;
+    return (sort.desc ? -c : c) || byName(a, b);
+  });
+}

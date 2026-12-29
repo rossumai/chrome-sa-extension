@@ -244,6 +244,43 @@ describe('browsing a server', () => {
     expect(el.textContent).toContain('New today');
   });
 
+  it('sorts by a clicked column, and reverses on a second click', async () => {
+    const invoke = vi.fn(async () =>
+      listing([
+        { name: 'b.csv', size: 10, mtime: ts(0), dir: false },
+        { name: 'a.csv', size: 30, mtime: ts(1), dir: false },
+        { name: 'c.csv', size: 20, mtime: ts(2), dir: false },
+      ]),
+    );
+    const el = await mount(
+      <Browser
+        server={server(7, { host_key: 'ssh-ed25519 SHA256:k' })}
+        onServer={() => {}}
+        invoke={invoke as any}
+        now={() => NOW}
+      />,
+    );
+    const names = () =>
+      [...el.querySelectorAll('tbody tr')].map(
+        (r) => r.querySelector('td span span:nth-child(2)')!.textContent,
+      );
+    const th = (label: string) =>
+      [...el.querySelectorAll('th')].find((t) => t.textContent?.includes(label))!;
+    expect(names()).toEqual(['b.csv', 'a.csv', 'c.csv']);
+    expect(th('Modified').getAttribute('aria-sort')).toBe('descending');
+
+    await act(async () => th('Name').querySelector('button')!.click());
+    expect(names()).toEqual(['a.csv', 'b.csv', 'c.csv']);
+    expect(th('Name').getAttribute('aria-sort')).toBe('ascending');
+    expect(th('Modified').hasAttribute('aria-sort')).toBe(false);
+
+    await act(async () => th('Size').querySelector('button')!.click());
+    expect(names()).toEqual(['a.csv', 'c.csv', 'b.csv']);
+    await act(async () => th('Size').querySelector('button')!.click());
+    expect(names()).toEqual(['b.csv', 'c.csv', 'a.csv']);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
   it('updates a stale helper before calling it, and shows the call while it runs', async () => {
     const stale = serverFromHook({
       ...server(7).raw,

@@ -29,7 +29,17 @@ import {
   rangesOf,
   type Range,
 } from '../transfer.js';
-import { formatSize, formatWhen, joinPath, parentOf, segmentsOf } from '../format.js';
+import {
+  firstSort,
+  formatSize,
+  formatWhen,
+  joinPath,
+  orderEntries,
+  parentOf,
+  segmentsOf,
+  type Sort,
+  type SortKey,
+} from '../format.js';
 import Arrivals from './Arrivals.jsx';
 import Preview from './Preview.jsx';
 import styles from './Browser.module.css';
@@ -93,14 +103,10 @@ const DELETE_ICON = (
 
 type Busy = { label: string; since: number; quiet: boolean; done?: number; total?: number };
 
-// Folders first by name, then files newest first. The unfinished part of an upload (see
-// transfer.ts) is not a file anyone put there, so it is not listed.
-function sorted(entries: Entry[]): Entry[] {
-  return entries
-    .filter((e) => e.name !== '.' && e.name !== '..' && !/^\..+\.part$/.test(e.name))
-    .sort((a, b) =>
-      a.dir !== b.dir ? (a.dir ? -1 : 1) : a.dir ? a.name.localeCompare(b.name) : b.mtime - a.mtime,
-    );
+// The unfinished part of an upload (see transfer.ts) is not a file anyone put there, so it is
+// not listed. The order is the render's (`orderEntries`), so a column click needs no new call.
+function listed(entries: Entry[]): Entry[] {
+  return entries.filter((e) => e.name !== '.' && e.name !== '..' && !/^\..+\.part$/.test(e.name));
 }
 
 function saveFile(name: string, bytes: Uint8Array) {
@@ -142,6 +148,8 @@ export default function Browser({
   const [filter, setFilter] = useState('');
   const [day, setDay] = useState<Date | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
+  // null is the default order (see `orderEntries`); a picked column holds across folders.
+  const [sort, setSort] = useState<Sort | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
 
@@ -226,10 +234,10 @@ export default function Browser({
       const listing = results[results.length - 1];
       const failed = results.slice(0, -1).find((r) => !r.ok);
       if (!listing?.ok) throw new Error(listing?.error || 'The folder could not be listed.');
-      const list = sorted(listing.entries ?? []);
+      const list = listed(listing.entries ?? []);
       cache.current.set(path, list);
       for (const [name, children] of Object.entries(listing.children ?? {}))
-        cache.current.set(joinPath(path, name), sorted(children));
+        cache.current.set(joinPath(path, name), listed(children));
       if (wanted.current !== path) return;
       show(path, list);
       setError(failed ? new Error(failed.error || 'The action failed.') : null);
@@ -423,8 +431,31 @@ export default function Browser({
   const open = (e: Entry) => (e.dir ? load(joinPath(dir, e.name)) : setSelected(e));
 
   const q = filter.trim().toLowerCase();
-  const visible = (entries ?? []).filter(
-    (e) => (!q || e.name.toLowerCase().includes(q)) && (!day || (!e.dir && sameDay(dayOf(e), day))),
+  const visible = orderEntries(
+    (entries ?? []).filter(
+      (e) =>
+        (!q || e.name.toLowerCase().includes(q)) && (!day || (!e.dir && sameDay(dayOf(e), day))),
+    ),
+    sort,
+  );
+  // The default order reads as Modified, newest first, since that is how the files run.
+  const shown: Sort = sort ?? { key: 'mtime', desc: true };
+  const header = (key: SortKey, label: string, cls?: string) => (
+    <th
+      class={cls}
+      aria-sort={shown.key === key ? (shown.desc ? 'descending' : 'ascending') : undefined}
+    >
+      <button
+        type="button"
+        class={styles.sortBtn}
+        onClick={() => setSort(shown.key === key ? { key, desc: !shown.desc } : firstSort(key))}
+      >
+        {label}
+        <span class={styles.sortArrow} aria-hidden="true">
+          {shown.key === key ? (shown.desc ? '\u25be' : '\u25b4') : ''}
+        </span>
+      </button>
+    </th>
   );
   const hasFiles = (entries ?? []).some((e) => !e.dir);
   const today = now();
@@ -588,9 +619,9 @@ export default function Browser({
           <table class={styles.table + (loading ? ' ' + styles.dimmed : '')}>
             <thead>
               <tr>
-                <th>Name</th>
-                <th class={styles.num}>Size</th>
-                <th class={styles.modified}>Modified</th>
+                {header('name', 'Name')}
+                {header('size', 'Size', styles.num)}
+                {header('mtime', 'Modified', styles.modified)}
                 <th class={styles.actionsCol}>
                   <span class={styles.hiddenLabel}>Actions</span>
                 </th>

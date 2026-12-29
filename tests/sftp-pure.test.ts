@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { arrivalDays, gapDays, DAYS, type Entry } from '../src/sftp/arrivals.js';
 import { base64ToBytes, bytesToBase64, mediaOf, parseCsv, previewOf } from '../src/sftp/preview.js';
-import { formatSize, formatWhen, joinPath, parentOf, segmentsOf } from '../src/sftp/format.js';
+import {
+  firstSort,
+  formatSize,
+  formatWhen,
+  joinPath,
+  orderEntries,
+  parentOf,
+  segmentsOf,
+} from '../src/sftp/format.js';
 import { joinParts, partPathOf, rangesOf } from '../src/sftp/transfer.js';
 
 // Thursday 2026-11-19, 15:00 local time.
@@ -104,6 +112,63 @@ describe('format', () => {
     expect(formatWhen(at(1, 9), NOW)).toBe('Yesterday 09:30');
     expect(formatWhen(at(2, 9), NOW)).toBe('17 Nov 09:30');
     expect(formatWhen(new Date(2025, 0, 5).getTime() / 1000, NOW)).toBe('5 Jan 2025');
+  });
+});
+
+describe('the file order', () => {
+  const dir = (name: string, daysAgo: number): Entry => ({ ...file(name, daysAgo, 0), dir: true });
+  const entries = [
+    file('b.csv', 1, 300),
+    dir('zeta', 5),
+    file('a.csv', 3, 900),
+    dir('alpha', 0),
+    file('c.csv', 0, 300),
+  ];
+  const names = (sort: Parameters<typeof orderEntries>[1]) =>
+    orderEntries(entries, sort).map((e) => e.name);
+
+  it('puts folders by name first, then files newest first, by default', () => {
+    expect(names(null)).toEqual(['alpha', 'zeta', 'c.csv', 'b.csv', 'a.csv']);
+  });
+
+  it('orders both groups by the picked column, folders always first', () => {
+    expect(names({ key: 'name', desc: true })).toEqual([
+      'zeta',
+      'alpha',
+      'c.csv',
+      'b.csv',
+      'a.csv',
+    ]);
+    expect(names({ key: 'mtime', desc: false })).toEqual([
+      'zeta',
+      'alpha',
+      'a.csv',
+      'b.csv',
+      'c.csv',
+    ]);
+  });
+
+  it('keeps folders A to Z by size, and breaks ties by name', () => {
+    expect(names({ key: 'size', desc: true })).toEqual([
+      'alpha',
+      'zeta',
+      'a.csv',
+      'b.csv',
+      'c.csv',
+    ]);
+    expect(names({ key: 'size', desc: false })).toEqual([
+      'alpha',
+      'zeta',
+      'b.csv',
+      'c.csv',
+      'a.csv',
+    ]);
+  });
+
+  it('sorts names A to Z, and sizes and times biggest and newest first, on a first click', () => {
+    expect(firstSort('name')).toEqual({ key: 'name', desc: false });
+    expect(firstSort('size')).toEqual({ key: 'size', desc: true });
+    expect(firstSort('mtime')).toEqual({ key: 'mtime', desc: true });
   });
 });
 
