@@ -5,12 +5,13 @@
 // servers" goes back to the list — there is no disconnect, since nothing stays connected
 // between calls.
 import { h } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectedOrg } from '../../console/store.js';
 import { errorText } from '../../net/rateLimit.js';
 import Modal from '../../ui/Modal.jsx';
 import { listServers as defaultListServers } from '../api.js';
 import { addressOf, type Server } from '../servers.js';
+import { readLocation, writeLocation } from '../location.js';
 import Servers from './Servers.jsx';
 import Browser from './Browser.jsx';
 import styles from './App.module.css';
@@ -29,13 +30,24 @@ export default function App({ connected, listServers = defaultListServers }: Pro
   const [servers, setServers] = useState<Server[] | undefined>(undefined);
   const [loadError, setLoadError] = useState('');
   const [open, setOpen] = useState<Server | null>(null);
+  // Only the first listing reopens the server this tab had open before a refresh.
+  const restore = useRef(true);
 
   const load = () => {
     setLoadError('');
-    listServers().then(setServers, (e) => {
-      setServers([]);
-      setLoadError(errorText(e, 'The saved servers could not be loaded.'));
-    });
+    listServers().then(
+      (list) => {
+        setServers(list);
+        const loc = restore.current ? readLocation() : null;
+        restore.current = false;
+        const s = loc && list.find((x) => x.hookId === loc.hookId);
+        if (s) setOpen((o) => o ?? s);
+      },
+      (e) => {
+        setServers([]);
+        setLoadError(errorText(e, 'The saved servers could not be loaded.'));
+      },
+    );
   };
   useEffect(() => {
     if (connected) load();
@@ -64,7 +76,10 @@ export default function App({ connected, listServers = defaultListServers }: Pro
           <button
             type="button"
             class={styles.home + (open ? '' : ' ' + styles.homeHere)}
-            onClick={() => setOpen(null)}
+            onClick={() => {
+              writeLocation(null);
+              setOpen(null);
+            }}
             aria-current={open ? undefined : 'page'}
           >
             SFTP servers

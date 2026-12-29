@@ -41,6 +41,7 @@ async function mount(node: any) {
   return root;
 }
 afterEach(() => {
+  sessionStorage.clear();
   if (root) render(null, root);
   root?.remove();
   root = null;
@@ -559,5 +560,58 @@ describe('browsing a server', () => {
     for (let i = 0; i < 3; i++) await act(async () => {});
     expect(pinned).toBe('ssh-ed25519 SHA256:new');
     expect(el.textContent).toContain('This folder is empty');
+  });
+});
+
+describe('a page refresh', () => {
+  const invoke = vi.fn(async (_s: Server, ops: any[]) => ({
+    hostKey: 'ssh-ed25519 SHA256:k',
+    results: [
+      {
+        ok: true,
+        entries:
+          ops[0].path === 'upload/in'
+            ? [{ name: 'deep.csv', size: 1, mtime: ts(0), dir: false }]
+            : [{ name: 'top.csv', size: 1, mtime: ts(0), dir: false }],
+      },
+    ],
+  }));
+  const pinned = server(7, { host_key: 'ssh-ed25519 SHA256:k' });
+  const browse = () =>
+    mount(<Browser server={pinned} onServer={() => {}} invoke={invoke as any} now={() => NOW} />);
+  const home = (el: HTMLElement) => button(el, 'SFTP servers');
+
+  it('reopens the server this tab had open, and forgets it on going back to the list', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Promise.reject(new Error('offline'))),
+    );
+    sessionStorage.setItem('sftpLocation', JSON.stringify({ hookId: 7, dir: 'upload/in' }));
+    const el = await mount(<App connected={true} listServers={async () => [server(8), pinned]} />);
+    expect(home(el).getAttribute('aria-current')).toBeNull();
+    await act(async () => home(el).click());
+    expect(home(el).getAttribute('aria-current')).toBe('page');
+    expect(sessionStorage.getItem('sftpLocation')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the remembered folder, and remembers the folder on screen', async () => {
+    sessionStorage.setItem('sftpLocation', JSON.stringify({ hookId: 7, dir: 'upload/in' }));
+    const el = await browse();
+    expect(invoke.mock.calls.at(-1)![1]).toEqual([{ op: 'list', path: 'upload/in', depth: 1 }]);
+    expect(el.textContent).toContain('deep.csv');
+    await act(async () => button(el, 'upload').click());
+    await act(async () => {});
+    expect(JSON.parse(sessionStorage.getItem('sftpLocation')!)).toEqual({
+      hookId: 7,
+      dir: 'upload',
+    });
+  });
+
+  it('opens the root of a server other than the remembered one', async () => {
+    sessionStorage.setItem('sftpLocation', JSON.stringify({ hookId: 9, dir: 'upload/in' }));
+    const el = await browse();
+    expect(invoke.mock.calls.at(-1)![1]).toEqual([{ op: 'list', path: '.', depth: 1 }]);
+    expect(el.textContent).toContain('top.csv');
   });
 });

@@ -18,6 +18,7 @@ import {
   type OpResult,
 } from '../api.js';
 import { addressOf, type Server } from '../servers.js';
+import { readLocation, writeLocation } from '../location.js';
 import { dayOf, sameDay, type Entry } from '../arrivals.js';
 import { base64ToBytes, bytesToBase64 } from '../preview.js';
 import {
@@ -213,6 +214,7 @@ export default function Browser({
     shownDir.current = path;
     setDir(path);
     setEntries(list);
+    if (alive.current) writeLocation({ hookId: server.hookId, dir: path });
   };
 
   // Lists `path` after `before` in one call, with its subfolders, so opening one of them next
@@ -247,8 +249,14 @@ export default function Browser({
     }
   };
 
+  // A page refresh reopens the folder this tab had open on this server.
+  const alive = useRef(true);
   useEffect(() => {
-    load('');
+    const loc = readLocation();
+    load(loc?.hookId === server.hookId ? loc.dir : '');
+    return () => {
+      alive.current = false;
+    };
   }, []);
 
   useEffect(() => {

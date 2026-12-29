@@ -763,7 +763,9 @@ Enforced by tests, not by convention. Do not weaken them.
 - The Builder persists only `builderPanelWide`; the schema it keeps for Undo after a delete is
   a signal, never storage.
 - Galaxy, CIB deploy, rdc and SFTP persist nothing on the device (CIB keeps its credentials in component
-  state only; its checkpoint lives in the org; rdc's sync state lives in each org; SFTP's servers are hooks in the org). Chat content, and Architect deliverable text, versions and
+  state only; its checkpoint lives in the org; rdc's sync state lives in each org; SFTP's servers are hooks in the org). SFTP keeps only
+  `sftpLocation` (the open server's hook id and folder) in the tab's `sessionStorage`, so a
+  refresh reopens that folder; never `chrome.storage.local`, since a path is customer data. Chat content, and Architect deliverable text, versions and
   transcripts, never touch storage — they live in the org's own Data Storage collection.
 - **Orphaned** keys, read and written by nothing, deliberately left in existing profiles:
   `trainingUnlocked`, `trainingProgress`, `fabryArchSplitRatio`, `fabryArchConsoleHeight`, `fabrySidebarOpen`,
