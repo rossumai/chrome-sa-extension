@@ -4,7 +4,17 @@ import { useState, useRef } from 'preact/hooks';
 import { suggest, shortPath } from './catalog.js';
 import styles from './RequestBar.module.css';
 
-export default function RequestBar({ onSubmit }: { onSubmit: (path: string) => void }) {
+const EXAMPLE = 'queues?page_size=100';
+
+// `currentPath` is the GET whose result the active tab shows; the placeholder names it in
+// place of the example, so the bar reads as that tab's address.
+export default function RequestBar({
+  onSubmit,
+  currentPath,
+}: {
+  onSubmit: (path: string) => void;
+  currentPath?: string;
+}) {
   const [value, setValue] = useState('');
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
@@ -68,7 +78,7 @@ export default function RequestBar({ onSubmit }: { onSubmit: (path: string) => v
         class={styles.input}
         type="text"
         spellcheck={false}
-        placeholder={'queues?page_size=100  —  type to search endpoints'}
+        placeholder={`${currentPath ? shortPath(currentPath) : EXAMPLE}  —  type to search endpoints`}
         value={value}
         onInput={(ev: any) => {
           setValue(ev.target.value);

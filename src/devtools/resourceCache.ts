@@ -55,6 +55,12 @@ export function getFresh(apiPath: string, maxAgeMs = 60000): any {
   return Date.now() - e.at < maxAgeMs ? e.obj : null;
 }
 
+// When the object getFresh would serve was fetched, for the request-info popover.
+export function fetchedAt(apiPath: string): number | null {
+  const e = store.get(apiPath);
+  return e && e.obj ? e.at : null;
+}
+
 export function clear() {
   store.clear();
 }

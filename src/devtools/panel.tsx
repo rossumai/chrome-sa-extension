@@ -22,6 +22,8 @@ import VersionDiff from './VersionDiff.jsx';
 import PreviewPane from './PreviewPane.jsx';
 import DiffConfirm from './DiffConfirm.jsx';
 import RequestBar from './RequestBar.jsx';
+import RequestInfo from './RequestInfo.jsx';
+import info from './RequestInfo.module.css';
 import { buildCurl } from './curl.js';
 import { buildPatchBody } from './diff.js';
 import { isAnnotationContentPath, changedTables } from './annotationContent.js';
@@ -34,6 +36,7 @@ const deps = {
   getJson: api.getJson,
   getResource: api.getResource,
   getCached: (p: any) => resourceCache.getFresh(p),
+  cachedAt: (p: string) => resourceCache.fetchedAt(p),
   putCached: (p: any, o: any) => resourceCache.put(p, o),
   patch: api.patch,
   onSaved: (apiPath: string) => history.invalidateHistory(apiPath),
@@ -80,6 +83,17 @@ export function Panel() {
       ) {
         store.tabMenu.value = null;
       }
+      // The (i) button toggles the popover itself, so a mousedown on it must not close it first.
+      if (
+        store.requestInfo.value &&
+        !(
+          e.target &&
+          e.target.closest &&
+          e.target.closest('.' + info.info + ', .' + styles.tabInfo)
+        )
+      ) {
+        store.requestInfo.value = null;
+      }
       if (
         store.curlMenu.value &&
         !(e.target && e.target.closest && e.target.closest('.' + styles.curlSplit))
@@ -93,6 +107,7 @@ export function Panel() {
         store.linkMenu.value = null;
         store.tabMenu.value = null;
         store.curlMenu.value = false;
+        store.requestInfo.value = null;
       }
     };
 
@@ -345,6 +360,7 @@ export function Panel() {
       </div>
       <div class={styles.bottombar}>
         <RequestBar
+          currentPath={active.resource?.apiPath}
           onSubmit={(raw) => {
             track('sa_devtools_request_bar');
             const r = openRequestPath(raw, api.getContext().domain, deps);
@@ -399,6 +415,22 @@ export function Panel() {
         ) : null}
       </div>
       {menus}
+      {store.requestInfo.value &&
+      store.requestInfo.value.id === active.id &&
+      active.requests.length ? (
+        <RequestInfo
+          requests={active.requests}
+          domain={api.getContext().domain}
+          now={Date.now()}
+          hidesResults={
+            active.original != null && isAnnotationContentPath(active.resource?.apiPath)
+          }
+          x={store.requestInfo.value.x}
+          y={store.requestInfo.value.y}
+          onCopyUrl={(url) => copyText(url, 'URL copied')}
+          onCopyCurl={(apiPath) => copyCurl(apiPath, false)}
+        />
+      ) : null}
       {store.toast.value ? <div class={styles.toast}>{store.toast.value.message}</div> : null}
       {active.diffPreview ? (
         <DiffConfirm
@@ -454,6 +486,38 @@ function TabBar({ tabs, activeId }: { tabs: any[]; activeId?: string | null }) {
           <span class="rawjson-tab-label">
             {t.resource ? `${t.resource.label}${t.resource.id ? ' ' + t.resource.id : ''}` : 'Page'}
           </span>
+          {t.id === activeId && t.requests.length ? (
+            <button
+              class={styles.tabInfo}
+              title="Request behind this JSON"
+              aria-label="Request info"
+              aria-expanded={store.requestInfo.value?.id === t.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (store.requestInfo.value?.id === t.id) {
+                  store.requestInfo.value = null;
+                  return;
+                }
+                track('sa_devtools_request_info');
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                store.requestInfo.value = { id: t.id, x: r.left, y: r.bottom + 4 };
+              }}
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="12"
+                height="12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                aria-hidden="true"
+              >
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M8 7.2v4" stroke-linecap="round" />
+                <circle cx="8" cy="4.9" r="0.4" fill="currentColor" />
+              </svg>
+            </button>
+          ) : null}
           {t.source === 'link' ? (
             <button
               class={styles.tabClose}

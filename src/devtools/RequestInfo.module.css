@@ -1,0 +1,116 @@
+/* The (i) popover on the active tab: the GETs behind its JSON. Positioned by the panel. */
+.info {
+  position: fixed;
+  z-index: 30;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 16px));
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.step {
+  min-width: 0;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.num {
+  font: 10px/1 monospace;
+  opacity: 0.6;
+  flex: none;
+}
+.method {
+  font: 700 10px/1 monospace;
+  letter-spacing: 0.06em;
+  color: var(--get, #1f9d57);
+  background: var(--get-bg, #e3f6ec);
+  padding: 3px 6px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 5px;
+  flex: none;
+}
+.path {
+  font: 11px/1.4 monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.meta {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+  font: 11px/1.4 monospace;
+  opacity: 0.8;
+}
+.status {
+  font: 700 11px/1.4 monospace;
+  color: var(--get, #1f9d57);
+}
+.status.bad {
+  color: #d93025;
+}
+.note {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.why {
+  font-size: 11px;
+  opacity: 0.7;
+  margin: 2px 0 0 0;
+  padding-left: 2px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 8px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font: 11px/1.4 monospace;
+}
+.facts dt {
+  opacity: 0.6;
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  opacity: 0.8;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.actions button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.actions button:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}

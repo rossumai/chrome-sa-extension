@@ -96,7 +96,17 @@ describe('getResource', () => {
   it('returns parsed JSON when the content-type is JSON', async () => {
     api.init('https://acme.rossum.app', 'TKN');
     mockRes({ contentType: 'application/json', json: { a: 1 } });
-    expect(await api.getResource('/api/v1/queues/1')).toEqual({ kind: 'json', data: { a: 1 } });
+    expect(await api.getResource('/api/v1/queues/1')).toEqual({
+      kind: 'json',
+      data: { a: 1 },
+      status: 200,
+    });
+  });
+
+  it('reports the HTTP status the server answered with', async () => {
+    api.init('https://acme.rossum.app', 'TKN');
+    mockRes({ status: 203, contentType: 'application/json', json: {} });
+    expect((await api.getResource('/api/v1/queues/1')).status).toBe(203);
   });
 
   it('returns a blob descriptor for a non-JSON content-type (Content-Disposition filename)', async () => {
@@ -113,6 +123,7 @@ describe('getResource', () => {
       size: 2048,
       filename: 'doc.pdf',
       blob,
+      status: 200,
     });
   });
 

@@ -42,7 +42,8 @@ export function getJson(apiPath: string): Promise<any> {
 }
 
 // Fetch a resource, branching on content-type: JSON → parsed data (editor path);
-// anything else → a blob descriptor for PreviewPane. One network round-trip.
+// anything else → a blob descriptor for PreviewPane. One network round-trip. Both carry the
+// HTTP status, for the request-info popover.
 export function getResource(apiPath: string): Promise<any> {
   const url = urlFor(apiPath);
   if (!url) return Promise.reject(new Error(`Invalid API path: ${apiPath}`));
@@ -55,7 +56,8 @@ export function getResource(apiPath: string): Promise<any> {
         throw e;
       }
       const contentType = r.headers.get('Content-Type') || '';
-      if (/\bjson\b/i.test(contentType)) return { kind: 'json', data: await r.json() };
+      if (/\bjson\b/i.test(contentType))
+        return { kind: 'json', data: await r.json(), status: r.status };
       const blob = await r.blob();
       return {
         kind: 'blob',
@@ -63,6 +65,7 @@ export function getResource(apiPath: string): Promise<any> {
         size: blob.size,
         filename: filenameFrom(r.headers.get('Content-Disposition'), apiPath, contentType),
         blob,
+        status: r.status,
       };
     },
   );

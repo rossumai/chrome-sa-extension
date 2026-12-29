@@ -114,6 +114,17 @@ describe('store tabs', () => {
     expect(t1.id).not.toBe(t2.id);
     expect(store.keyOf(parent)).not.toBe(store.keyOf(sub));
   });
+  it("syncPageTab closes the page tab's popover when it follows the page to another object", () => {
+    const { tab } = store.syncPageTab(R('queue', '1'));
+    store.requestInfo.value = { id: tab.id, x: 0, y: 0 };
+    store.syncPageTab(R('queue', '1')); // same object: the popover stays
+    expect(store.requestInfo.value).not.toBeNull();
+    store.syncPageTab(R('queue', '2'));
+    expect(store.requestInfo.value).toBeNull();
+    store.requestInfo.value = { id: tab.id, x: 0, y: 0 };
+    store.syncPageTab(null);
+    expect(store.requestInfo.value).toBeNull();
+  });
   it('syncPageTab(null) keeps the page tab but clears its resource (non-resource page)', () => {
     store.syncPageTab({ type: 'queue', id: '1', apiPath: '/api/v1/queues/1', label: 'Queue' });
     expect(store.tabs.value.some((t) => t.source === 'page' && t.resource)).toBe(true);

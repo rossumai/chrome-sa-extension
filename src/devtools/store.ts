@@ -2,6 +2,22 @@
 import { signal } from '@preact/signals';
 import type { ResourceDescriptor } from './resourceFromApiUrl.js';
 
+/**
+ * One GET behind a tab's JSON, for the request-info popover. `lookup` steps only find which
+ * object to show (a queue's `schema` link, say); the `shown` step's result is what the editor
+ * holds. `cachedAt` marks a cache hit, so no request was made. `failed` marks an error the
+ * server never answered (no `status`).
+ */
+export type RequestStep = {
+  apiPath: string;
+  purpose: 'lookup' | 'shown';
+  follows?: string;
+  status?: number;
+  ms?: number;
+  cachedAt?: number;
+  failed?: boolean;
+};
+
 /** One panel tab. `source: 'page'` is the permanent default tab, pinned first and never closeable. */
 export type Tab = {
   id: string;
@@ -16,6 +32,7 @@ export type Tab = {
   dirty: boolean;
   diffPreview: any;
   preview: any;
+  requests: RequestStep[];
 };
 
 export type Toast = { id: number; message: string };
@@ -26,6 +43,8 @@ export const tabs = signal<Tab[]>([]);
 export const activeId = signal<string | null>(null);
 export const linkMenu = signal<any>(null);
 export const tabMenu = signal<any>(null);
+// The (i) request-info popover: which tab it describes, anchored under its button. null = closed.
+export const requestInfo = signal<{ id: string; x: number; y: number } | null>(null);
 
 // Transient toast (e.g. "Live token copied"). null = hidden.
 export const toast = signal<Toast | null>(null);
@@ -136,6 +155,7 @@ function blankTab(id: string, source: Tab['source'], resource: ResourceDescripto
     dirty: false,
     diffPreview: null,
     preview: null,
+    requests: [],
   };
 }
 
@@ -148,6 +168,7 @@ export function patchTab(id: string, patch: Partial<Tab>) {
 export function setActive(id: string | null) {
   linkMenu.value = null;
   tabMenu.value = null;
+  requestInfo.value = null;
   activeId.value = id;
 }
 
@@ -176,6 +197,7 @@ export function openTab(resource: ResourceDescriptor, source: Tab['source'] = 'l
 export function closeTab(id: string) {
   linkMenu.value = null;
   tabMenu.value = null;
+  requestInfo.value = null;
   const idx = tabs.value.findIndex((t) => t.id === id);
   if (idx === -1) return;
   if (tabs.value[idx].source === 'page') return; // the default tab is never closeable
@@ -208,13 +230,19 @@ export function syncPageTab(resource: ResourceDescriptor | null) {
     if (activeId.value === null) activeId.value = tab.id;
     return { tab, changed: true };
   }
+  // Following the page to another object (or to none) resets the tab under its popover.
+  const closeInfo = () => {
+    if (requestInfo.value?.id === pageTab.id) requestInfo.value = null;
+  };
   if (!resource) {
     if (pageTab.resource === null) return { tab: pageTab, changed: false };
+    closeInfo();
     const reset = blankTab(pageTab.id, 'page', null);
     tabs.value = tabs.value.map((t) => (t.id === pageTab.id ? reset : t));
     return { tab: reset, changed: true };
   }
   if (keyOf(pageTab.resource) !== keyOf(resource)) {
+    closeInfo();
     const reset = blankTab(pageTab.id, 'page', resource);
     tabs.value = tabs.value.map((t) => (t.id === pageTab.id ? reset : t));
     return { tab: reset, changed: true };
