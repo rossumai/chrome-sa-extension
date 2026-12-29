@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SFTP: search, new folder, delete folder</title>
+<style>
+:root{--bg-base:#f1f1f5;--bg-card:#fff;--bg-input:#fff;--bg-hover:#e8e8ee;--bg-sidebar:#f8f8fb;--text-primary:#1a1a24;--text-secondary:#7a7a8c;--border:#dcdce4;--accent:#4270db;--accent-hover:#3560c5;--danger:#cc3333;--danger-hover:#aa2222;--success:#22883e;--success-bg:#d1fae5;--success-fg:#065f46;--warning-bg:#fef3c7;--warning-fg:#92400e;--warning-border:#fde68a;--danger-bg:#fef2f2;--danger-fg:#991b1b;--danger-border:#fecaca;--info-bg:#eaf1fd;--info-fg:#1e40af;--info-border:#c7daf8;--font-sans:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;--font-mono:'SF Mono','Cascadia Code','Fira Code','Consolas',monospace;--radius:6px;--shadow:0 1px 3px rgba(0,0,0,.06);--glass-shadow:0 8px 30px rgba(20,32,54,.16)}
+@media (prefers-color-scheme:dark){:root{--bg-base:#12121e;--bg-card:#1a1a2e;--bg-input:#0d0d18;--bg-hover:#2a2a3e;--bg-sidebar:#1a1a2e;--text-primary:#dddde8;--text-secondary:#8888a0;--border:#333348;--accent:#5b8af0;--accent-hover:#6d9aff;--danger:#ef5555;--danger-hover:#ff6666;--success:#34d058;--success-bg:#0a3020;--success-fg:#34d058;--warning-bg:#3a2f10;--warning-fg:#f59e0b;--warning-border:#4a3a10;--danger-bg:#2a1515;--danger-fg:#fca5a5;--danger-border:#4a2020;--info-bg:#15233f;--info-fg:#93b4f5;--info-border:#294063;--shadow:0 1px 3px rgba(0,0,0,.3);--glass-shadow:0 8px 30px rgba(0,0,0,.45)}}
+*{box-sizing:border-box}
+body{margin:0;background:#d8d8e0;color:var(--text-primary);font-family:var(--font-sans);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;padding:28px 32px 80px}
+@media (prefers-color-scheme:dark){body{background:#0a0a12}}
+.doc{max-width:1180px;margin:0 auto}
+.doc>h1{font-size:20px;margin:0 0 4px}
+.lede{color:var(--text-secondary);margin:0 0 28px;max-width:760px}
+.state{margin:0 0 40px}
+.state>h2{font-size:15px;margin:0 0 2px}
+.state>p{margin:0 0 10px;color:var(--text-secondary);max-width:820px}
+.tag{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:1px 7px;border-radius:999px;background:var(--info-bg);color:var(--info-fg);margin-right:6px;vertical-align:2px}
+/* Console frame */
+.win{position:relative;display:flex;height:430px;background:var(--bg-base);border:1px solid var(--border);border-radius:10px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.12)}
+.win.tall{height:500px}
+.rail{width:52px;flex:none;background:var(--bg-sidebar);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:12px}
+.rail i{width:28px;height:28px;border-radius:7px;background:var(--bg-hover);display:block}
+.rail i.on{background:var(--info-bg);outline:1.5px solid var(--accent)}
+.app{flex:1;min-width:0;display:flex;flex-direction:column}
+.bar{padding:6px 16px;font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);border-bottom:1px solid var(--border);background:var(--bg-card);display:flex;align-items:center;gap:8px}
+.bar .dot{width:7px;height:7px;border-radius:50%;background:var(--success)}
+.bar a{color:var(--accent);text-decoration:none}
+.main{flex:1;min-height:0;display:flex;flex-direction:column}
+.toolbar{display:flex;align-items:center;gap:8px;padding:10px 16px}
+.crumbs{display:flex;align-items:center;font-family:var(--font-mono);font-size:12px;min-width:0}
+.crumbs button{border:none;background:none;padding:3px 6px;border-radius:4px;font:inherit;color:var(--text-secondary);cursor:pointer}
+.crumbs button:hover{background:var(--bg-hover);color:var(--text-primary)}
+.crumbs button.cur{color:var(--text-primary);font-weight:600}
+.sep{color:var(--text-secondary);opacity:.6}
+.note{flex:1;font-size:11px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{display:inline-flex;align-items:center;gap:5px;padding:6px 14px;border:1px solid var(--border);border-radius:var(--radius);font-family:var(--font-sans);font-size:12px;font-weight:500;cursor:pointer;background:var(--bg-card);color:var(--text-primary);white-space:nowrap}
+.btn:hover{background:var(--bg-hover)}
+.btn svg{color:var(--text-secondary)}
+.btnSm{padding:4px 10px;font-size:11px}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.primary:hover{background:var(--accent-hover)}
+.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.danger:hover{background:var(--danger-hover)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.iconBtn{background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:2px 6px;border-radius:4px;display:inline-flex}
+.iconBtn:hover{background:var(--bg-hover);color:var(--text-primary)}
+.iconBtn.del:hover{color:var(--danger)}
+/* filter / search field */
+.field{position:relative;display:flex;align-items:center;flex:0 1 260px;min-width:120px}
+.field svg{position:absolute;left:8px;color:var(--text-secondary)}
+.field input{width:100%;padding:3px 26px 3px 28px;font-family:var(--font-sans);font-size:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-input);color:var(--text-primary)}
+.field.on input{border-color:var(--accent);background:rgba(80,130,255,.1);font-weight:500;box-shadow:0 0 0 2px rgba(80,130,255,.18)}
+.field.on svg{color:var(--accent)}
+.field .x{position:absolute;right:4px;width:18px;height:18px;border:none;border-radius:50%;background:transparent;color:var(--text-secondary);font-size:14px;line-height:1;cursor:pointer}
+.kbd{font-family:var(--font-sans);font-size:10px;padding:0 5px;border:1px solid var(--border);border-bottom-width:2px;border-radius:4px;color:var(--text-secondary);background:var(--bg-card)}
+/* scope bar (Finder's "Search: This Mac | folder") */
+.scope{display:flex;align-items:center;gap:6px;padding:0 16px 10px;font-size:12px}
+.scope .lbl{color:var(--text-secondary);margin-right:2px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-card);padding:2px;gap:2px}
+.seg button{border:none;background:none;font:inherit;font-size:12px;padding:3px 10px;border-radius:4px;color:var(--text-primary);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.seg button:hover{background:var(--bg-hover)}
+.seg button[aria-pressed=true]{background:var(--info-bg);color:var(--info-fg);font-weight:600}
+.seg .count{font-variant-numeric:tabular-nums;color:var(--text-secondary);font-weight:400}
+.seg .mono{font-family:var(--font-mono);font-size:11.5px}
+.scope .hint{margin-left:auto;color:var(--text-secondary);font-size:11px;display:flex;align-items:center;gap:4px}
+/* strips */
+.strip{margin:0 16px 10px;padding:7px 10px;border-radius:var(--radius);font-size:12px;display:flex;align-items:center;gap:10px}
+.strip.info{background:var(--info-bg);border:1px solid var(--info-border);color:var(--info-fg)}
+.strip.warn{background:var(--warning-bg);border:1px solid var(--warning-border);color:var(--warning-fg)}
+.strip .grow{flex:1;min-width:0}
+.strip b{font-weight:600}
+/* table */
+.tableWrap{position:relative;flex:1;min-height:0;overflow:auto;margin:0 16px 16px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow)}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;z-index:1;background:var(--bg-card);padding:8px 12px;border-bottom:1px solid var(--border);text-align:left;font-size:11px;font-weight:600;color:var(--text-secondary)}
+td{padding:5px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+tr:last-child td{border-bottom:none}
+tbody tr.row{cursor:pointer}
+tbody tr.row:hover td{background:var(--bg-hover)}
+tr.sel td{background:var(--info-bg)!important}
+.num{text-align:right;font-variant-numeric:tabular-nums;color:var(--text-secondary)}
+th.num{text-align:right}
+.mod{color:var(--text-secondary)}
+.name{display:flex;align-items:center;gap:8px}
+.dirI{display:flex;color:var(--accent)}
+.fileI{display:flex;color:var(--text-secondary)}
+.mono{font-family:var(--font-mono);font-size:12px}
+.new{font-size:10px;font-weight:600;padding:1px 6px;border-radius:999px;background:var(--success-bg);color:var(--success-fg)}
+.acts{display:inline-flex;gap:2px;visibility:hidden}
+tr.row:hover .acts,tr.sel .acts,tr.show .acts{visibility:visible}
+mark{background:rgba(250,204,21,.45);color:inherit;border-radius:2px;padding:0 1px}
+.where{font-family:var(--font-mono);font-size:11.5px;color:var(--text-secondary)}
+.where:hover{color:var(--accent);text-decoration:underline;cursor:pointer}
+/* inline new-folder row */
+tr.creating td{background:var(--bg-card)}
+.nameEdit{font-family:var(--font-mono);font-size:12px;padding:2px 6px;border:1px solid var(--accent);border-radius:4px;box-shadow:0 0 0 2px rgba(80,130,255,.18);background:var(--bg-input);color:var(--text-primary);width:240px}
+.nameEdit.bad{border-color:var(--danger);box-shadow:0 0 0 2px rgba(204,51,51,.18)}
+.sel-text{background:rgba(66,112,219,.28)}
+.inlineHint{font-size:11px;color:var(--text-secondary);margin-left:10px;display:inline-flex;gap:4px;align-items:center}
+.inlineErr{font-size:11px;color:var(--danger-fg);margin-left:10px}
+/* arrivals strip, simplified */
+.arr{margin:0 16px 10px;display:flex;align-items:flex-end;gap:3px;height:34px;padding:0 2px}
+.arr i{flex:1;background:color-mix(in srgb,var(--accent) 35%,transparent);border-radius:2px 2px 0 0}
+/* modal */
+.ov{position:absolute;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:5}
+.card{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.2);width:520px;display:flex;flex-direction:column;overflow:hidden}
+.mh{display:flex;align-items:center;justify-content:space-between;padding:8px 12px 8px 18px;border-bottom:1px solid var(--border)}
+.mt{font-size:15px;font-weight:600;letter-spacing:-.008em}
+.close{width:28px;height:28px;display:grid;place-items:center;border:none;background:none;border-radius:var(--radius);font-size:17px;color:var(--text-secondary)}
+.mb{padding:12px 18px 16px;display:flex;flex-direction:column;gap:10px}
+.msg{font-size:13px;color:var(--text-primary);line-height:1.5}
+.msg .sub{color:var(--text-secondary)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:12px;padding:10px 12px;border:1px solid var(--danger-border);background:var(--danger-bg);border-radius:var(--radius)}
+.facts dt{color:var(--danger-fg);font-weight:600}
+.facts dd{margin:0;font-variant-numeric:tabular-nums}
+.peek{border:1px solid var(--border);border-radius:var(--radius);max-height:132px;overflow:auto;font-size:12px}
+.peek div{display:flex;gap:8px;align-items:center;padding:3px 10px;border-bottom:1px solid var(--border)}
+.peek div:last-child{border-bottom:none;color:var(--text-secondary)}
+.peek .sz{margin-left:auto;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.ma{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+.focusRing{outline:2px solid var(--accent);outline-offset:2px}
+.counting{display:flex;align-items:center;gap:10px;color:var(--text-secondary)}
+.spin{width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* busy overlay (existing) */
+.busyOv{position:absolute;inset:0;z-index:2;display:flex;align-items:flex-start;justify-content:center;padding-top:60px;background:color-mix(in srgb,var(--bg-card) 55%,transparent)}
+.busyCard{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:300px;padding:20px 24px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--glass-shadow);text-align:center}
+.big{width:26px;height:26px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+.bl{font-weight:600}
+.bs{font-size:12px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.meter{width:100%;height:6px;border-radius:999px;background:var(--bg-hover);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--danger);width:49%}
+/* review */
+.review{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:18px 22px}
+.review h2{font-size:15px;margin:0 0 10px}
+.review table td{white-space:normal;vertical-align:top;padding:7px 10px;font-size:12.5px}
+.review table td:first-child{font-weight:600;width:200px}
+.ok{color:var(--success-fg);font-weight:600}
+.fix{color:var(--warning-fg);font-weight:600}
+.ask{color:var(--info-fg);font-weight:600}
+@media (prefers-reduced-motion:reduce){.spin,.big{animation:none}}
+</style>
+</head>
+<body>
+<div class="doc">
+<h1>SFTP: search, New folder, Delete folder</h1>
+<p class="lede">High-fidelity mockup on the Console's real tokens and the SFTP app's real styles (Browser.module.css, controls, Modal). Light or dark follows your system setting. Host, user and file names are placeholders. The review is at the bottom.</p>
+
+<!-- ============ 1. toolbar + scope bar ============ -->
+<section class="state">
+<h2><span class="tag">1</span>Typing filters this folder; one click searches below it</h2>
+<p>The existing "Filter by name" field stays and works as before. While it holds text, a scope bar appears under the toolbar, like Finder's "Search: This Mac". "This folder" is instant and needs no call. "<span class="mono">/in/ap</span> and subfolders" runs one helper call. <span class="kbd">Enter</span> picks it too. New folder sits beside Upload.</p>
+<div class="win">
+  <div class="rail"><i></i><i></i><i></i><i></i><i class="on"></i></div>
+  <div class="app">
+    <div class="bar"><span class="dot"></span><a href="#">SFTP servers</a><span class="sep">›</span>acme@sftp.example.com:22</div>
+    <div class="main">
+      <div class="toolbar">
+        <nav class="crumbs"><button>sftp.example.com</button><span class="sep">/</span><button>in</button><span class="sep">/</span><button class="cur">ap</button></nav>
+        <span class="note">142 items</span>
+        <div class="field on">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input value="INV_1042">
+          <button class="x" aria-label="Clear">×</button>
+        </div>
+        <button class="btn">Refresh</button>
+        <button class="btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>New folder</button>
+        <button class="btn primary">Upload</button>
+      </div>
+      <div class="scope">
+        <span class="lbl">Search:</span>
+        <div class="seg" role="group" aria-label="Where to search">
+          <button aria-pressed="true">This folder <span class="count">1</span></button>
+          <button aria-pressed="false"><span class="mono">/in/ap</span> and subfolders</button>
+        </div>
+        <span class="hint"><span class="kbd">Enter</span> searches subfolders</span>
+      </div>
+      <div class="tableWrap">
+        <table>
+          <thead><tr><th>Name</th><th class="num">Size</th><th>Modified ▾</th><th class="num" style="width:80px"></th></tr></thead>
+          <tbody>
+            <tr class="row"><td><span class="name"><span class="fileI"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span><span class="mono"><mark>INV_1042</mark>_2026-12-29.pdf</span><span class="new">New today</span></span></td><td class="num">212 KB</td><td class="mod">Today 09:14</td><td class="num"></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 2. results ============ -->
+<section class="state">
+<h2><span class="tag">2</span>Search results across subfolders</h2>
+<p>Results replace the listing. A Folder column shows where each match is, relative to the folder the search started in. A click on the folder opens it; a click on the row opens the preview, as today. The info strip says what was searched and how long it took. Download and Delete stay on each row.</p>
+<div class="win">
+  <div class="rail"><i></i><i></i><i></i><i></i><i class="on"></i></div>
+  <div class="app">
+    <div class="bar"><span class="dot"></span><a href="#">SFTP servers</a><span class="sep">›</span>acme@sftp.example.com:22</div>
+    <div class="main">
+      <div class="toolbar">
+        <nav class="crumbs"><button>sftp.example.com</button><span class="sep">/</span><button>in</button><span class="sep">/</span><button class="cur">ap</button></nav>
+        <span class="note"></span>
+        <div class="field on">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input value="INV_1042"><button class="x">×</button>
+        </div>
+        <button class="btn">Refresh</button>
+        <button class="btn" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>New folder</button>
+        <button class="btn primary" disabled>Upload</button>
+      </div>
+      <div class="scope">
+        <span class="lbl">Search:</span>
+        <div class="seg"><button aria-pressed="false">This folder <span class="count">1</span></button><button aria-pressed="true"><span class="mono">/in/ap</span> and subfolders <span class="count">4</span></button></div>
+      </div>
+      <div class="strip info"><span class="grow"><b>4 files</b> match "INV_1042" in <span class="mono">/in/ap</span> and its 214 subfolders (31,870 names, 3.8 s).</span></div>
+      <div class="tableWrap">
+        <table>
+          <thead><tr><th>Name</th><th>Folder</th><th class="num">Size</th><th>Modified ▾</th><th class="num" style="width:80px"></th></tr></thead>
+          <tbody>
+            <tr class="row"><td><span class="name"><span class="fileI"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span><span class="mono"><mark>INV_1042</mark>_2026-12-29.pdf</span><span class="new">New today</span></span></td><td><span class="where">.</span></td><td class="num">212 KB</td><td class="mod">Today 09:14</td><td class="num"></td></tr>
+            <tr class="row sel"><td><span class="name"><span class="fileI"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span><span class="mono"><mark>INV_1042</mark>_2026-12-28.pdf</span></span></td><td><span class="where">archive/2026-12</span></td><td class="num">209 KB</td><td class="mod">Yesterday 17:40</td><td class="num"><span class="acts"><button class="iconBtn" title="Download"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg></button><button class="iconBtn del" title="Delete"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></svg></button></span></td></tr>
+            <tr class="row"><td><span class="name"><span class="fileI"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span><span class="mono"><mark>INV_1042</mark>.xml</span></span></td><td><span class="where">failed</span></td><td class="num">18 KB</td><td class="mod">Dec 21</td><td class="num"></td></tr>
+            <tr class="row"><td><span class="name"><span class="fileI"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></span><span class="mono">old_<mark>inv_1042</mark>.pdf</span></span></td><td><span class="where">archive/2025-11/rejected</span></td><td class="num">198 KB</td><td class="mod">Nov 3, 2025</td><td class="num"></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 2b. partial ============ -->
+<section class="state">
+<h2><span class="tag">2b</span>A search that ran out of time</h2>
+<p>One helper call has 30 s, so the walk stops at about 22 s and returns what it found plus the folders it did not reach. The warning strip says so and offers to continue from there, in a new call. A search with too many matches stops at 2,000 matches and says "Refine the search".</p>
+<div class="win" style="height:230px">
+  <div class="rail"><i></i><i></i><i></i><i></i><i class="on"></i></div>
+  <div class="app">
+    <div class="main" style="padding-top:12px">
+      <div class="strip warn"><span class="grow"><b>Not every folder was searched.</b> 9 files match so far; 38 folders were not reached in this call, among them <span class="mono">archive/2023</span>.</span><button class="btn btnSm">Search the 38 folders</button></div>
+      <div class="tableWrap"><table><thead><tr><th>Name</th><th>Folder</th><th class="num">Size</th><th>Modified ▾</th></tr></thead><tbody><tr class="row"><td><span class="mono"><mark>INV_1042</mark>_2026-12-29.pdf</span></td><td><span class="where">.</span></td><td class="num">212 KB</td><td class="mod">Today 09:14</td></tr></tbody></table></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 3. new folder ============ -->
+<section class="state">
+<h2><span class="tag">3</span>New folder: an inline row, as in Finder</h2>
+<p>New folder adds a row at the top of the listing with "untitled folder" selected. <span class="kbd">Enter</span> creates it, <span class="kbd">Esc</span> or a click elsewhere cancels. A name that already exists, or one with a <span class="mono">/</span>, is refused in the row before any call. Created: the listing refreshes in the same call and the new folder stays highlighted.</p>
+<div class="win" style="height:300px">
+  <div class="rail"><i></i><i></i><i></i><i></i><i class="on"></i></div>
+  <div class="app">
+    <div class="bar"><span class="dot"></span><a href="#">SFTP servers</a><span class="sep">›</span>acme@sftp.example.com:22</div>
+    <div class="main">
+      <div class="toolbar">
+        <nav class="crumbs"><button>sftp.example.com</button><span class="sep">/</span><button>in</button><span class="sep">/</span><button class="cur">ap</button></nav>
+        <span class="note">142 items</span>
+        <div class="field"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input placeholder="Filter by name"></div>
+        <button class="btn">Refresh</button>
+        <button class="btn" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>New folder</button>
+        <button class="btn primary">Upload</button>
+      </div>
+      <div class="tableWrap">
+        <table>
+          <thead><tr><th>Name</th><th class="num">Size</th><th>Modified ▾</th><th class="num" style="width:80px"></th></tr></thead>
+          <tbody>
+            <tr class="creating"><td><span class="name"><span class="dirI"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="nameEdit"><span class="sel-text">untitled folder</span></span><span class="inlineHint"><span class="kbd">Enter</span> create <span class="kbd">Esc</span> cancel</span></span></td><td class="num"></td><td class="mod"></td><td></td></tr>
+            <tr class="creating"><td><span class="name"><span class="dirI"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="nameEdit bad">archive</span><span class="inlineErr">A folder named "archive" is already here.</span></span></td><td class="num"></td><td class="mod"></td><td></td></tr>
+            <tr class="row show"><td><span class="name"><span class="dirI"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="mono">archive</span></span></td><td class="num"></td><td class="mod">Today 06:00</td><td class="num"><span class="acts"><button class="iconBtn del" title="Delete folder" aria-label="Delete folder archive"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></svg></button></span></td></tr>
+            <tr class="row"><td><span class="name"><span class="dirI"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="mono">failed</span></span></td><td class="num"></td><td class="mod">Dec 21</td><td class="num"></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+<p style="margin-top:8px">The two "creating" rows show the normal and the refused state; only one exists at a time. The third row shows that folder rows now get a Delete action on hover.</p>
+</section>
+
+<!-- ============ 4. delete confirm ============ -->
+<section class="state">
+<h2><span class="tag">4</span>Delete folder: count first, then "Are you sure"</h2>
+<p>As on macOS, Delete removes the folder with everything in it. Before asking, the app counts what is inside (one call; the dialog shows "Counting…" meanwhile). The question then names the folder, the server and the exact totals, and lists the first items. Cancel has the focus, so <span class="kbd">Enter</span> does not delete. The danger button repeats the total.</p>
+<div class="win tall">
+  <div class="rail"><i></i><i></i><i></i><i></i><i class="on"></i></div>
+  <div class="app">
+    <div class="bar"><span class="dot"></span><a href="#">SFTP servers</a><span class="sep">›</span>acme@sftp.example.com:22</div>
+    <div class="main">
+      <div class="toolbar"><nav class="crumbs"><button>sftp.example.com</button><span class="sep">/</span><button>in</button><span class="sep">/</span><button class="cur">ap</button></nav></div>
+      <div class="tableWrap"></div>
+    </div>
+  </div>
+  <div class="ov">
+    <div class="card" role="alertdialog" aria-labelledby="t4" aria-describedby="d4">
+      <div class="mh"><span class="mt" id="t4">Delete folder "archive"?</span><button class="close" aria-label="Close">×</button></div>
+      <div class="mb">
+        <div class="msg" id="d4">Are you sure? This deletes <span class="mono">/in/ap/archive</span> from sftp.example.com, with everything inside it. The server keeps no copy, and this cannot be undone.</div>
+        <dl class="facts"><dt>Files</dt><dd>1,284 (412.6 MB)</dd><dt>Folders</dt><dd>12, down to 3 levels deep</dd></dl>
+        <div class="peek" aria-label="What is inside">
+          <div><span class="dirI"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="mono">2026-12/</span><span class="sz">611 files</span></div>
+          <div><span class="dirI"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="mono">2026-11/</span><span class="sz">540 files</span></div>
+          <div><span class="dirI"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="mono">rejected/</span><span class="sz">131 files</span></div>
+          <div><span class="fileI"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/></svg></span><span class="mono">README.txt</span><span class="sz">1 KB</span></div>
+          <div>and 1 more item</div>
+        </div>
+        <div class="ma"><button class="btn focusRing">Cancel</button><button class="btn danger">Delete folder and 1,296 items</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="state">
+<h2><span class="tag">4b</span>The same dialog while counting, and for an empty folder</h2>
+<p>While counting, the danger button is disabled. An empty folder gets a short message and a plain "Delete folder" button. A tree too large to count in one call says "at least 20,000 files" and still asks.</p>
+<div style="display:flex;gap:20px;flex-wrap:wrap">
+  <div class="card" style="position:relative"><div class="mh"><span class="mt">Delete folder "archive"?</span><button class="close">×</button></div><div class="mb"><div class="counting"><span class="spin"></span>Counting what is inside <span class="mono">/in/ap/archive</span>…</div><div class="ma"><button class="btn focusRing">Cancel</button><button class="btn danger" disabled>Delete folder</button></div></div></div>
+  <div class="card" style="position:relative"><div class="mh"><span class="mt">Delete folder "tmp"?</span><button class="close">×</button></div><div class="mb"><div class="msg">Are you sure? This deletes the empty folder <span class="mono">/in/ap/tmp</span> from sftp.example.com.</div><div class="ma"><button class="btn focusRing">Cancel</button><button class="btn danger">Delete folder</button></div></div></div>
+</div>
+</section>
+
+<!-- ============ 5. progress ============ -->
+<section class="state">
+<h2><span class="tag">5</span>Deleting, with progress and Stop</h2>
+<p>The existing busy card covers the list. A big folder takes several calls, each deleting what it can in about 20 s, deepest items first. Stop ends the run between calls. What is already gone stays gone; the result line says how much is left.</p>
+<div class="win" style="height:280px">
+  <div class="rail"><i></i><i></i><i></i><i></i><i class="on"></i></div>
+  <div class="app">
+    <div class="bar"><span class="dot"></span><a href="#">SFTP servers</a><span class="sep">›</span>acme@sftp.example.com:22</div>
+    <div class="main">
+      <div class="toolbar"><nav class="crumbs"><button>sftp.example.com</button><span class="sep">/</span><button>in</button><span class="sep">/</span><button class="cur">ap</button></nav><span class="note"></span></div>
+      <div class="tableWrap">
+        <div class="busyOv"><div class="busyCard"><span class="big"></span><span class="bl">Deleting archive</span><div class="meter"><i></i></div><span class="bs">640 of 1,296 items · 31 s</span><button class="btn btnSm">Stop</button></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<p style="margin-top:8px">After Stop the toolbar note reads: "Stopped. 656 items are still in archive." After a full run: "Deleted archive and 1,296 items."</p>
+</section>
+
+<!-- ============ review ============ -->
+<section class="review">
+<h2>Review: best practices and UX</h2>
+<table>
+<tr><td>One field, two scopes</td><td><span class="ok">Kept.</span> Two search boxes in one toolbar confuse people. The scope bar (Finder's pattern) keeps the instant filter and adds the costly search as an explicit choice, because it is a network call that can take 20 s.</td></tr>
+<tr><td>Search cost is visible</td><td><span class="ok">Kept.</span> The strip says how many folders and names were read and how long it took. A partial result says so in a warning, never as if complete.</td></tr>
+<tr><td>Match highlight</td><td><span class="ok">Kept.</span> The matched part is marked; matching ignores case, as the filter does today.</td></tr>
+<tr><td>Results are not a folder</td><td><span class="fix">Changed in this mockup.</span> New folder and Upload are disabled while results are shown, since "here" has no meaning in a result list.</td></tr>
+<tr><td>Destructive confirm (NN/g, Apple HIG)</td><td><span class="ok">Kept.</span> The question names the object, the server and the consequence with numbers; the button says what happens ("Delete folder and 1,296 items"), never "Confirm"; Cancel is the default; the dialog is an <span class="mono">alertdialog</span>.</td></tr>
+<tr><td>Count before asking</td><td><span class="ok">Kept.</span> "This deletes XYZ" is only honest with real totals, so the walk runs first and the button stays disabled until it ends.</td></tr>
+<tr><td>Stale count</td><td><span class="fix">Rule for the build.</span> New files can arrive between count and delete. The delete removes what is there when it runs; the result line reports the real number deleted.</td></tr>
+<tr><td>Interrupted delete</td><td><span class="ok">Kept.</span> Deepest first, so a stop leaves a smaller but valid tree, never a folder that lost its parent.</td></tr>
+<tr><td>Keyboard and a11y</td><td><span class="ok">Kept.</span> Enter and Esc on the inline row; the folder Delete button has an <span class="mono">aria-label</span> with the name; the scope buttons use <span class="mono">aria-pressed</span>; the existing row-hover actions also show on focus.</td></tr>
+<tr><td>Typed confirmation</td><td><span class="ask">Your call.</span> GitHub-style "type the folder name" for very large deletes. I left it out: you asked for a clear "Are you sure", and the count already makes the size plain.</td></tr>
+<tr><td>Contrast</td><td><span class="ok">Checked.</span> Every colour is an existing token; <span class="mono">--info-fg</span> on <span class="mono">--info-bg</span> and <span class="mono">--warning-fg</span> on <span class="mono">--warning-bg</span> are pairs the app already uses for text.</td></tr>
+</table>
+</section>
+</div>
+</body>
+</html>
