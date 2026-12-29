@@ -16,6 +16,8 @@ export type ModalContent = {
   title: string;
   render: () => ComponentChildren;
   onClose?: () => void;
+  // 'alertdialog' for a question about a destructive action; the default is 'dialog'.
+  role?: 'dialog' | 'alertdialog';
 };
 export const modalContent = signal<ModalContent | null>(null);
 
@@ -372,7 +374,7 @@ export default function Modal() {
     >
       <div
         class={styles.card}
-        role="dialog"
+        role={modal.role ?? 'dialog'}
         aria-modal="true"
         aria-labelledby="modal-title"
         tabIndex={-1}

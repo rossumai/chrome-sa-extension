@@ -120,7 +120,17 @@ export type Op =
   | { op: 'download'; path: string; offset?: number; length?: number }
   | { op: 'upload'; path: string; data: string; offset?: number }
   | { op: 'delete'; path: string }
-  | { op: 'rename'; path: string; to: string; replace?: boolean };
+  | { op: 'rename'; path: string; to: string; replace?: boolean }
+  | { op: 'find'; paths: string[]; query: string }
+  | { op: 'mkdir'; path: string }
+  | { op: 'count'; path: string }
+  | { op: 'rmtree'; path: string };
+
+/** A `find` hit; `path` is relative to the sign-in folder. */
+export type Match = Entry & { path: string };
+
+/** One of a counted folder's first direct entries, with its file count and size. */
+export type CountTop = { name: string; dir: boolean; files: number; size: number };
 
 export type OpResult = {
   ok: boolean;
@@ -131,6 +141,24 @@ export type OpResult = {
   data?: string;
   /** With `download`: the whole file's size, so the caller knows how many parts remain. */
   size?: number;
+  /** With `find`: hits, the folders not read before the budget ran out, and what was read. */
+  matches?: Match[];
+  unreached?: string[];
+  /** The full count of unreached folders; `unreached` lists at most 2,000. */
+  unreached_total?: number;
+  folders?: number;
+  names?: number;
+  truncated?: boolean;
+  skipped?: number;
+  /** With `count`: totals (a lower bound unless `complete`) and the folder's first entries. */
+  files?: number;
+  bytes?: number;
+  depth?: number;
+  complete?: boolean;
+  top?: CountTop[];
+  /** With `rmtree`: what this call removed (the folder itself included), and whether it finished. */
+  deleted?: number;
+  done?: boolean;
 };
 
 export type HelperError = Error & { hostKeyChanged?: boolean; hostKey?: string };

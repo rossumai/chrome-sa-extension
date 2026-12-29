@@ -574,7 +574,33 @@ opened, because its form, log and a deploy in flight live in component state.
   in the bar goes back to it, and there is no disconnect. Opening a server shows the arrival
   strip (`arrivals.ts`: files per day over 14 days, weekdays with none after the first
   arrival called out), the file list, and a preview pane (`preview.ts`: CSV as a table, text
-  as text, binary refused). Spec: `2026-11-20-sftp-console-app-design.md`.
+  as text, binary refused). Besides list, download, upload, delete and rename, the helper has four
+  folder ops: `find` (names containing a string, below the given folders), `mkdir`, `count` and
+  `rmtree`. `find` and `count` read breadth first (`_walk`, `WALK_BATCH` folders per parallel
+  read); `rmtree` goes depth first. All three stop at `BUDGET_S` = 20 s, counted from the call's
+  start (connect and sign-in included) and checked between READDIR replies too; a folder whose
+  listing did not finish counts as not read. `find` answers with the folders left (`unreached`),
+  `count` with `complete: false`, `rmtree` with `done: false`, so the Console continues in a new
+  call. `find` stops at `MAX_MATCHES` 2,000 and lists at most `MAX_UNREACHED` 2,000 unreached
+  folders; the Console adds up the ones past that (`unreached_total` minus those listed) and keeps
+  a warning naming them, so such a search never reads as complete.
+  **Search**: a switch joined to the left of the name field, "This folder" (filters the listing
+  as you type, no call) or "+ Subfolders" (`find` from the open folder, on Enter or 700 ms after
+  the last key from 3 characters; one search runs at a time, and text typed meanwhile searches
+  when it ends, dropping the older answer); results add a Folder column, a note says how many folders were not reached with a button to search just
+  those, and Cancel only drops the answer (a call cannot be stopped). **New folder** is an inline
+  row in the table; `folderNameProblem` checks the name against the listing before any call.
+  **Delete folder** first `count`s (files, folders, and the first 5 top-level items, folders
+  first, by name), then an
+  `alertdialog` asks "Are you sure?" with the totals, Cancel focused so Enter never deletes;
+  `rmtree` then repeats, one call each, until `done`, with a Stop between calls, and ends on an
+  error or a call that deleted nothing. An incomplete count makes the button say "at least", and
+  the done note counts what the `rmtree` calls deleted, not the count. It deletes depth first as it walks, so a stopped run
+  leaves a smaller tree. `_deletable` refuses an empty, absolute or `.`/`..` path, and the root
+  must be a real folder by `lstat`. A link READDIR reports is not walked, and `rmtree` also
+  `lstat`s each subfolder before entering it, so a server whose READDIR reports a link's target
+  only gets the link removed. Specs:
+  `2026-12-29-sftp-search-and-folders-design.md`, a delta on `2026-11-20-sftp-console-app-design.md`.
 
 **Help window** (`src/help/`) — A movable, resizable floating window showing in-app help for pages
 that opt in. The window itself (`HelpWindow`) is a shared component; help content is per-app.
@@ -1028,8 +1054,10 @@ older ones as history. Currently authoritative per area:
 - **Release automation** — `2026-06-12-chrome-web-store-auto-release-design.md`
 - **API calls and 429s** — `2026-10-13-api-call-reduction-design.md` (the Inspector request
   scope, Galaxy's abort on 429, the popup's background checks)
-- **SFTP** — `2026-12-28-sftp-address-split-design.md` (a pasted `sftp://user@host:port`
-  split into the form's fields), a delta on `2026-11-20-sftp-console-app-design.md`
+- **SFTP** — `2026-12-29-sftp-search-and-folders-design.md` (search below a folder, New folder,
+  Delete folder), a delta on `2026-12-28-sftp-address-split-design.md` (a pasted
+  `sftp://user@host:port` split into the form's fields), itself a delta on
+  `2026-11-20-sftp-console-app-design.md`
 - **In-app help** — `2026-11-03-app-help-drawer-design.md` (the floating help window: its last section, "Delta, 2026-11-03", replaces the drawer)
 
 ## Localpages divergence

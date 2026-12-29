@@ -9,11 +9,11 @@ import { h, Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { closeModal, confirmModal, promptModal } from '../../ui/Modal.jsx';
 import { errorText } from '../../net/rateLimit.js';
-import FilterInput from '../../ui/FilterInput.jsx';
 import {
   invoke as defaultInvoke,
   pinServer as defaultPin,
   type HelperError,
+  type Match,
   type Op,
   type OpResult,
 } from '../api.js';
@@ -43,7 +43,10 @@ import {
   type Sort,
   type SortKey,
 } from '../format.js';
+import { deletedNote, folderNameProblem, folderOf, itemCount, matchParts } from '../folders.js';
 import Arrivals from './Arrivals.jsx';
+import { confirmFolderDelete } from './DeleteFolder.jsx';
+import SearchField, { type Scope } from './SearchField.jsx';
 import Preview from './Preview.jsx';
 import styles from './Browser.module.css';
 import ctl from '../../ui/controls.module.css';
@@ -61,6 +64,20 @@ type Props = {
 const DIR_ICON = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </svg>
+);
+const NEW_FOLDER_ICON = (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    aria-hidden="true"
+  >
+    <path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <path d="M12 10.5v5M9.5 13h5" />
   </svg>
 );
 const FILE_ICON = (
@@ -104,7 +121,48 @@ const DELETE_ICON = (
   </svg>
 );
 
-type Busy = { label: string; since: number; quiet: boolean; done?: number; total?: number };
+// `cancel` is for a call whose answer can be ignored (a search): the call runs on, unseen.
+// `items` counts `done` and `total` in items, not bytes: a folder delete, stopped with Stop.
+// How long "+ Subfolders" waits after the last key, and the shortest text it searches for.
+const SEARCH_PAUSE_MS = 700;
+const SEARCH_MIN_CHARS = 3;
+
+type Busy = {
+  label: string;
+  since: number;
+  quiet: boolean;
+  done?: number;
+  total?: number;
+  items?: boolean;
+  cancel?: () => void;
+};
+
+// A search below `from` (the folder open when it ran). `unreached` is what the helper could not
+// walk in its budget, at most 2,000 paths, and what "Search the N folders" continues with.
+// `dropped` adds up, over the calls, the folders past those 2,000 (`unreached_total` minus the
+// paths returned): they are never searched, so a result with any is never complete. `folders` counts
+// subfolders only: the helper also counts the folder searched, which is taken off once.
+type Results = {
+  query: string;
+  from: string;
+  matches: Match[];
+  unreached: string[];
+  dropped: number;
+  folders: number;
+  names: number;
+  seconds: number;
+  truncated: boolean;
+};
+
+const count = (n: number) => n.toLocaleString('en-US');
+const foldersText = (n: number) => `${count(n)} folder${n === 1 ? '' : 's'}`;
+
+// "files" when every match is a file, else "items".
+function matchCount(r: Results): string {
+  const n = r.matches.length;
+  const noun = r.matches.every((m) => !m.dir) ? 'file' : 'item';
+  return `${count(n)} ${noun}${n === 1 ? '' : 's'}`;
+}
 
 // The unfinished part of an upload (see transfer.ts) is not a file anyone put there, so it is
 // not listed. The order is the render's (`orderEntries`), so a column click needs no new call.
@@ -149,8 +207,46 @@ export default function Browser({
   const [error, setError] = useState<HelperError | null>(null);
   const [note, setNote] = useState('');
   const [filter, setFilter] = useState('');
+  // Kept for the visit, across folders.
+  const [scope, setScope] = useState<Scope>('here');
+  // While set, its matches stand in for the listing. A search answer is taken only while the
+  // search that asked for it is still the current one and its folder still the one wanted.
+  const [results, setResults] = useState<Results | null>(null);
+  const searchId = useRef(0);
+  // "+ Subfolders" also searches once the user stops typing. Each search is one helper call
+  // that cannot be stopped, so only one runs: text typed meanwhile waits for it, then searches,
+  // and the older answer is dropped.
+  const filterNow = useRef('');
+  filterNow.current = filter;
+  const searching = useRef(false);
+  const searchAgain = useRef(false);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endResults = () => {
+    searchId.current++;
+    setResults(null);
+  };
   const [day, setDay] = useState<Date | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
+  // The row where a new folder is named, and the folder just created (highlighted until the
+  // next listing). `lastFailure` is what the last call's failed action said.
+  const [creating, setCreating] = useState<{ name: string; problem: string | null } | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const lastFailure = useRef('');
+  const nameInput = useRef<HTMLInputElement | null>(null);
+  // A create in flight ignores a second Enter, and an Esc or blur meanwhile is not undone by
+  // a failure reopening the row.
+  const creatingNow = useRef(false);
+  const cancelledCreate = useRef(false);
+  const cancelCreate = () => {
+    cancelledCreate.current = true;
+    setCreating(null);
+  };
+  useEffect(() => {
+    if (creating) {
+      nameInput.current?.focus();
+      nameInput.current?.select();
+    }
+  }, [creating === null]);
   // null is the default order (see `orderEntries`); a picked column holds across folders.
   const [sort, setSort] = useState<Sort | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -197,10 +293,19 @@ export default function Browser({
     }
   };
 
-  const call = async (ops: Op[], label: string, quiet = false): Promise<OpResult[]> => {
+  const call = async (
+    ops: Op[],
+    label: string,
+    quiet = false,
+    cancel?: () => void,
+  ): Promise<OpResult[]> => {
     inFlight.current++;
     setBusy((b) =>
-      !b ? { label, since: Date.now(), quiet } : quiet ? b : { ...b, label, quiet: false },
+      !b
+        ? { label, since: Date.now(), quiet, cancel }
+        : quiet
+          ? b
+          : { ...b, label, quiet: false, cancel },
     );
     try {
       let s = serverRef.current;
@@ -225,6 +330,7 @@ export default function Browser({
   // change of folder and close the file the user picked in between.
   const show = (path: string, list: Entry[]) => {
     if (path !== shownDir.current) {
+      endResults();
       setFilter('');
       setDay(null);
       setSelected(null);
@@ -235,10 +341,21 @@ export default function Browser({
     if (alive.current) writeLocation({ hookId: server.hookId, dir: path });
   };
 
+  // A listing into the cache, its subfolders' too.
+  const keep = (path: string, listing: OpResult) => {
+    const list = listed(listing.entries ?? []);
+    cache.current.set(path, list);
+    for (const [name, children] of Object.entries(listing.children ?? {}))
+      cache.current.set(joinPath(path, name), listed(children));
+    return list;
+  };
+
   // Lists `path` after `before` in one call, with its subfolders, so opening one of them next
   // shows at once. A cached folder is shown first and refreshed quietly.
   const load = async (path: string, before: Op[] = [], done = '', label = '') => {
     setNote('');
+    setFresh(null);
+    lastFailure.current = '';
     wanted.current = path;
     const cached = before.length === 0 ? cache.current.get(path) : undefined;
     if (cached) {
@@ -254,18 +371,128 @@ export default function Browser({
       const listing = results[results.length - 1];
       const failed = results.slice(0, -1).find((r) => !r.ok);
       if (!listing?.ok) throw new Error(listing?.error || 'The folder could not be listed.');
-      const list = listed(listing.entries ?? []);
-      cache.current.set(path, list);
-      for (const [name, children] of Object.entries(listing.children ?? {}))
-        cache.current.set(joinPath(path, name), listed(children));
-      if (wanted.current !== path) return;
+      const ok = !failed;
+      lastFailure.current = failed ? failed.error || 'The action failed.' : '';
+      const list = keep(path, listing);
+      if (wanted.current !== path) return ok;
       show(path, list);
       setError(failed ? new Error(failed.error || 'The action failed.') : null);
       setNote(failed ? '' : done);
+      return ok;
     } catch (e) {
       if (wanted.current === path) setError(e as HelperError);
+      return false;
     }
   };
+
+  const create = async () => {
+    if (!creating || creatingNow.current) return;
+    const name = creating.name;
+    const problem = folderNameProblem(name, entries ?? []);
+    if (problem) {
+      setCreating({ name, problem });
+      return;
+    }
+    creatingNow.current = true;
+    cancelledCreate.current = false;
+    let ok = false;
+    try {
+      ok = await load(
+        dir,
+        [{ op: 'mkdir', path: joinPath(dir, name) }],
+        `Created ${name}`,
+        `Creating ${name}`,
+      );
+    } finally {
+      creatingNow.current = false;
+    }
+    if (ok) {
+      setCreating(null);
+      setFresh(joinPath(dir, name));
+    } else if (!cancelledCreate.current) {
+      const message = lastFailure.current;
+      if (message) setError(null);
+      setCreating({ name, problem: message || 'The folder could not be created.' });
+    }
+  };
+
+  // Where a row's file is, from the folder the user signs in to: a search match carries its
+  // own path, a listing's entry is in the open folder.
+  const pathOf = (e: Entry) => (e as Match).path ?? joinPath(dir, e.name);
+
+  // A changed file no longer is where its search match says.
+  const dropMatch = (path: string) =>
+    setResults((r) => r && { ...r, matches: r.matches.filter((m) => m.path !== path) });
+
+  // Finds names containing the field's text in the open folder and every folder below it, in
+  // one call. `more` continues an earlier search on the folders it did not reach, and appends.
+  const search = async (more?: Results): Promise<void> => {
+    const query = more ? more.query : filterNow.current.trim();
+    if (!query) return;
+    if (!more && searching.current) {
+      searchId.current++;
+      searchAgain.current = true;
+      return;
+    }
+    // The folder on screen now, not the one this render's closure saw.
+    const from = more ? more.from : shownDir.current;
+    const id = ++searchId.current;
+    const paths = more ? more.unreached : [from || '.'];
+    setNote('');
+    const started = Date.now();
+    searching.current = true;
+    try {
+      const [r] = await call(
+        [{ op: 'find', paths, query }],
+        more
+          ? `Searching the ${foldersText(more.unreached.length)}`
+          : `Searching ${from || server.host}`,
+        false,
+        // A call cannot be stopped: Cancel only drops its answer, and the listing stays.
+        () => {
+          if (id !== searchId.current) return;
+          searchId.current++;
+          searchAgain.current = false;
+          setBusy(null);
+          setStarting(false);
+          setNote('Search cancelled');
+        },
+      );
+      if (id !== searchId.current || wanted.current !== from) return;
+      if (!r?.ok) throw new Error(r?.error || 'The search failed.');
+      const unreached = r.unreached ?? [];
+      setResults({
+        query,
+        from,
+        matches: [...(more?.matches ?? []), ...(r.matches ?? [])],
+        unreached,
+        dropped:
+          (more?.dropped ?? 0) +
+          Math.max(0, (r.unreached_total ?? unreached.length) - unreached.length),
+        folders: more ? more.folders + (r.folders ?? 0) : Math.max(0, (r.folders ?? 0) - 1),
+        names: (more?.names ?? 0) + (r.names ?? 0),
+        seconds: (more?.seconds ?? 0) + (Date.now() - started) / 1000,
+        truncated: !!more?.truncated || !!r.truncated,
+      });
+      setError(null);
+    } catch (e) {
+      if (id === searchId.current && wanted.current === from) setError(e as HelperError);
+    } finally {
+      searching.current = false;
+      if (searchAgain.current) {
+        searchAgain.current = false;
+        search();
+      }
+    }
+  };
+
+  // Typing in "+ Subfolders" searches after a pause, from SEARCH_MIN_CHARS characters.
+  useEffect(() => {
+    const q = filter.trim();
+    if (scope !== 'below' || q.length < SEARCH_MIN_CHARS || q === results?.query) return;
+    typingTimer.current = setTimeout(() => search(), SEARCH_PAUSE_MS);
+    return () => clearTimeout(typingTimer.current!);
+  }, [filter, scope, dir]);
 
   // A page refresh reopens the folder this tab had open on this server.
   const alive = useRef(true);
@@ -298,8 +525,8 @@ export default function Browser({
     }
   };
 
-  const transferring = (label: string, done: number, total: number) =>
-    setBusy((b) => ({ label, since: b?.since ?? Date.now(), quiet: false, done, total }));
+  const transferring = (label: string, done: number, total: number, items = false) =>
+    setBusy((b) => ({ label, since: b?.since ?? Date.now(), quiet: false, done, total, items }));
 
   // The whole file, part by part.
   const fetchFile = (
@@ -343,7 +570,7 @@ export default function Browser({
   const download = async (e: Entry, bytes?: Uint8Array) => {
     setNote('');
     try {
-      saveFile(e.name, bytes ?? (await fetchFile(joinPath(dir, e.name), e.name, e.size)));
+      saveFile(e.name, bytes ?? (await fetchFile(pathOf(e), e.name, e.size)));
     } catch (err) {
       if (err instanceof Cancelled) setNote(`Download of ${e.name} cancelled`);
       else setError(err as HelperError);
@@ -351,25 +578,98 @@ export default function Browser({
   };
 
   const remove = async (e: Entry) => {
+    const path = pathOf(e);
     const yes = await confirmModal(
       'Delete file',
       <span>
-        Delete <span class={styles.mono}>{joinPath(dir, e.name)}</span> from {server.host}? The
-        server keeps no copy. This cannot be undone.
+        Delete <span class={styles.mono}>{path}</span> from {server.host}? The server keeps no copy.
+        This cannot be undone.
       </span>,
     );
     if (!yes) return;
-    if (selected?.name === e.name) setSelected(null);
-    await load(
-      dir,
-      [{ op: 'delete', path: joinPath(dir, e.name) }],
-      `Deleted ${e.name}`,
-      `Deleting ${e.name}`,
-    );
+    if (selected && pathOf(selected) === path) setSelected(null);
+    // A match's folder may be one whose cached listing still holds the file.
+    cache.current.delete(parentOf(path));
+    if (await load(dir, [{ op: 'delete', path }], `Deleted ${e.name}`, `Deleting ${e.name}`))
+      dropMatch(path);
+  };
+
+  // A folder of the open one, with everything in it, after the dialog's count and an explicit
+  // click on its danger button. `rmtree` deletes what it can in one call and is repeated until
+  // done; each call lists the open folder again. The run ends on an error, on a call that
+  // deleted nothing (so it cannot repeat for ever), or on Stop, between calls.
+  const removeFolder = async (e: Entry) => {
+    const path = joinPath(dir, e.name);
+    const name = e.name;
+    let counting = true;
+    const c = await confirmFolderDelete({
+      path,
+      name,
+      host: server.host,
+      count: async () => {
+        try {
+          const [r] = await call([{ op: 'count', path }], `Counting what is inside ${path}`);
+          return r ?? { ok: false, error: 'The folder could not be counted.' };
+        } finally {
+          counting = false;
+        }
+      },
+    });
+    if (!c) {
+      // Closed while counting: the call runs on, unseen, like a cancelled search.
+      if (counting) {
+        setBusy(null);
+        setStarting(false);
+      }
+      return;
+    }
+    setNote('');
+    setError(null);
+    const label = `Deleting ${name}`;
+    const total = itemCount(c) + 1;
+    let deleted = 0;
+    let done = false;
+    let failure: HelperError | null = null;
+    await hold(async () => {
+      cancelRef.current = false;
+      setCancelling(false);
+      try {
+        while (!cancelRef.current) {
+          transferring(label, deleted, total, true);
+          const [r, listing] = await call(
+            [
+              { op: 'rmtree', path },
+              { op: 'list', path: dir || '.', depth: 1 },
+            ],
+            label,
+          );
+          if (listing?.ok) {
+            const list = keep(dir, listing);
+            if (wanted.current === dir) show(dir, list);
+          }
+          if (!r?.ok) throw new Error(r?.error || 'The folder could not be deleted.');
+          deleted += r.deleted ?? 0;
+          if (r.error) throw new Error(r.error);
+          if (r.done) {
+            done = true;
+            break;
+          }
+          if (!r.deleted) throw new Error(`Nothing more could be deleted in ${name}.`);
+        }
+      } catch (err) {
+        failure = err as HelperError;
+      }
+    });
+    for (const key of [...cache.current.keys()])
+      if (key === path || key.startsWith(path + '/')) cache.current.delete(key);
+    if (selected && (pathOf(selected) === path || pathOf(selected).startsWith(path + '/')))
+      setSelected(null);
+    if (failure) setError(failure);
+    setNote(done ? deletedNote(name, deleted) : `Stopped. Some items are still in ${name}.`);
   };
 
   const rename = async (e: Entry) => {
-    const from = joinPath(dir, e.name);
+    const from = pathOf(e);
     // promptModal resolves when the modal closes; its onSubmit is what closes it.
     const to = (await promptModal(
       'Rename or move',
@@ -382,14 +682,18 @@ export default function Browser({
     )) as string | null;
     if (!to || to === from) return;
     setSelected(null);
-    // The target folder's cached listing no longer holds.
+    // The source and target folders' cached listings no longer hold.
+    cache.current.delete(parentOf(from));
     cache.current.delete(parentOf(to));
-    await load(
-      dir,
-      [{ op: 'rename', path: from, to }],
-      `Moved ${e.name} to ${to}`,
-      `Moving ${e.name}`,
-    );
+    if (
+      await load(
+        dir,
+        [{ op: 'rename', path: from, to }],
+        `Moved ${e.name} to ${to}`,
+        `Moving ${e.name}`,
+      )
+    )
+      dropMatch(from);
   };
 
   // One file: in one call when it fits, else part by part into `.name.part`, renamed over the
@@ -454,23 +758,27 @@ export default function Browser({
     }
   };
 
-  const open = (e: Entry) => (e.dir ? load(joinPath(dir, e.name)) : setSelected(e));
+  const open = (e: Entry) => (e.dir ? load(pathOf(e)) : setSelected(e));
 
-  const q = filter.trim().toLowerCase();
+  // Only "This folder" filters as the user types; "+ Subfolders" waits for Enter.
+  const q = scope === 'here' ? filter.trim().toLowerCase() : '';
   // Sorting a large folder is the costly part of a render, so it runs only when its inputs change,
   // not on every tick of the busy line.
-  const visible = useMemo(
+  const visible: Entry[] = useMemo(
     () =>
-      orderEntries(
-        (entries ?? []).filter(
-          (e) =>
-            (!q || e.name.toLowerCase().includes(q)) &&
-            (!day || (!e.dir && sameDay(dayOf(e), day))),
-        ),
-        sort,
-      ),
-    [entries, q, day, sort],
+      results
+        ? orderEntries(results.matches, sort)
+        : orderEntries(
+            (entries ?? []).filter(
+              (e) =>
+                (!q || e.name.toLowerCase().includes(q)) &&
+                (!day || (!e.dir && sameDay(dayOf(e), day))),
+            ),
+            sort,
+          ),
+    [entries, results, q, day, sort],
   );
+  const cols = results ? 5 : 4;
   const windowed = visible.length > WINDOW_FROM;
   // jsdom has no layout, so with no measured height a large folder shows its first rows.
   const { start, end } = windowed
@@ -531,22 +839,44 @@ export default function Browser({
               </span>
             )
           )}
-          <FilterInput
+          <SearchField
             value={filter}
-            onInput={setFilter}
-            onClear={() => setFilter('')}
-            placeholder="Filter by name"
-            ariaLabel="Filter by name"
-            className={styles.filter}
+            onInput={(v) => {
+              setFilter(v);
+              if (!v.trim()) endResults();
+            }}
+            onClear={() => {
+              setFilter('');
+              endResults();
+            }}
+            scope={scope}
+            onScope={(s) => {
+              setScope(s);
+              if (s === 'here') endResults();
+            }}
+            dir={dir || server.host}
+            onSubmit={() => {
+              if (typingTimer.current) clearTimeout(typingTimer.current);
+              if (scope === 'below') search();
+            }}
           />
           <button type="button" class={ctl.btn} onClick={() => load(dir)} disabled={loading}>
             Refresh
           </button>
           <button
             type="button"
+            class={ctl.btn}
+            onClick={() => setCreating({ name: 'untitled folder', problem: null })}
+            disabled={loading || entries === null || results !== null}
+          >
+            {NEW_FOLDER_ICON}
+            New folder
+          </button>
+          <button
+            type="button"
             class={`${ctl.btn} ${ctl.btnPrimary}`}
             onClick={() => fileInput.current?.click()}
-            disabled={loading || entries === null}
+            disabled={loading || entries === null || results !== null}
           >
             Upload
           </button>
@@ -586,14 +916,59 @@ export default function Browser({
           </div>
         )}
 
-        {hasFiles && <Arrivals entries={entries!} now={today} day={day} onDay={setDay} />}
+        {results ? (
+          <Fragment>
+            <div class={`${styles.strip} ${styles.stripInfo}`} role="status">
+              <span class={styles.stripText}>
+                <b>{matchCount(results)}</b>
+                {` match${results.matches.length === 1 ? 'es' : ''} "${results.query}" in `}
+                <span class={styles.mono}>{results.from || server.host}</span>
+                {` and its ${count(results.folders)} subfolder${results.folders === 1 ? '' : 's'} (${count(results.names)} names, ${results.seconds.toFixed(1)} s).`}
+              </span>
+              {filter.trim() !== results.query && (
+                <span class={styles.stale}>Press Enter to search again</span>
+              )}
+            </div>
+            {results.truncated ? (
+              <div class={`${styles.strip} ${styles.stripWarn}`}>
+                <span class={styles.stripText}>
+                  Showing the first 2,000 matches. Refine the search.
+                </span>
+              </div>
+            ) : results.unreached.length > 0 ? (
+              <div class={`${styles.strip} ${styles.stripWarn}`}>
+                <span class={styles.stripText}>
+                  {`The search is incomplete: it ran out of time before reaching ${foldersText(results.unreached.length + results.dropped)}.`}
+                  {results.dropped > 0 &&
+                    ` ${count(results.dropped)} of them cannot be continued from here; to search them, search a narrower folder.`}
+                </span>
+                <button
+                  type="button"
+                  class={`${ctl.btn} ${ctl.btnSm}`}
+                  disabled={loading}
+                  onClick={() => search(results)}
+                >
+                  {`Search the ${foldersText(results.unreached.length)}`}
+                </button>
+              </div>
+            ) : results.dropped > 0 ? (
+              <div class={`${styles.strip} ${styles.stripWarn}`}>
+                <span class={styles.stripText}>
+                  {`The search is incomplete: ${foldersText(results.dropped)} ${results.dropped === 1 ? 'was' : 'were'} not searched. To search them, search a narrower folder.`}
+                </span>
+              </div>
+            ) : null}
+          </Fragment>
+        ) : (
+          hasFiles && <Arrivals entries={entries!} now={today} day={day} onDay={setDay} />
+        )}
 
         <div
           class={styles.tableWrap}
           ref={wrap}
           onScroll={windowed ? measure : undefined}
           onDragOver={(e) => {
-            if (entries === null) return;
+            if (entries === null || results) return;
             e.preventDefault();
             setDragging(true);
           }}
@@ -632,7 +1007,10 @@ export default function Browser({
                       />
                     </div>
                     <div class={styles.overlaySub}>
-                      {formatSize(busy!.done!)} of {formatSize(busy!.total)} · {elapsed} s
+                      {busy!.items
+                        ? `${count(Math.min(busy!.done!, busy!.total))} of ${count(busy!.total)} items`
+                        : `${formatSize(busy!.done!)} of ${formatSize(busy!.total)}`}{' '}
+                      · {elapsed} s
                     </div>
                     <button
                       type="button"
@@ -643,11 +1021,28 @@ export default function Browser({
                         setCancelling(true);
                       }}
                     >
-                      {cancelling ? 'Cancelling after this part…' : 'Cancel'}
+                      {busy!.items
+                        ? cancelling
+                          ? 'Stopping after this call…'
+                          : 'Stop'
+                        : cancelling
+                          ? 'Cancelling after this part…'
+                          : 'Cancel'}
                     </button>
                   </Fragment>
                 ) : (
-                  <div class={styles.overlaySub}>{elapsed} s</div>
+                  <Fragment>
+                    <div class={styles.overlaySub}>{elapsed} s</div>
+                    {busy!.cancel && (
+                      <button
+                        type="button"
+                        class={`${ctl.btn} ${ctl.btnSm}`}
+                        onClick={busy!.cancel}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </Fragment>
                 )}
                 {starting && (
                   <div class={styles.overlayWhy}>
@@ -661,6 +1056,7 @@ export default function Browser({
             <thead>
               <tr>
                 {header('name', 'Name')}
+                {results && <th>Folder</th>}
                 {header('size', 'Size', styles.num)}
                 {header('mtime', 'Modified', styles.modified)}
                 <th class={styles.actionsCol}>
@@ -669,9 +1065,9 @@ export default function Browser({
               </tr>
             </thead>
             <tbody>
-              {dir && (
+              {dir && !results && (
                 <tr class={styles.row} onClick={() => load(parentOf(dir))}>
-                  <td colSpan={4}>
+                  <td colSpan={cols}>
                     <span class={styles.name}>
                       <span class={styles.dirIcon}>{DIR_ICON}</span>
                       <span class={styles.mono}>..</span>
@@ -679,23 +1075,59 @@ export default function Browser({
                   </td>
                 </tr>
               )}
+              {creating && !results && (
+                <tr class={styles.creating}>
+                  <td colSpan={cols}>
+                    <span class={styles.name}>
+                      <span class={styles.dirIcon}>{DIR_ICON}</span>
+                      <input
+                        ref={nameInput}
+                        type="text"
+                        class={`${styles.mono} ${styles.nameInput}`}
+                        aria-label="Folder name"
+                        aria-invalid={creating.problem ? 'true' : undefined}
+                        value={creating.name}
+                        onInput={(ev) =>
+                          setCreating({
+                            name: (ev.target as HTMLInputElement).value,
+                            problem: null,
+                          })
+                        }
+                        onKeyDown={(ev) => {
+                          if (ev.key === 'Enter') create();
+                          else if (ev.key === 'Escape') cancelCreate();
+                        }}
+                        onBlur={cancelCreate}
+                      />
+                      <span class={styles.creatingHint}>Enter to create, Esc to cancel</span>
+                    </span>
+                    {creating.problem && (
+                      <div role="alert" class={styles.creatingProblem}>
+                        {creating.problem}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              )}
               {start > 0 && (
                 <tr aria-hidden="true" class={styles.spacer}>
-                  <td colSpan={4} style={{ height: `${start * (rowHeight || 32)}px` }} />
+                  <td colSpan={cols} style={{ height: `${start * (rowHeight || 32)}px` }} />
                 </tr>
               )}
               {entries === null ? null : visible.length === 0 ? (
                 <tr>
-                  <td colSpan={4} class={styles.empty}>
-                    {q || day
-                      ? 'No files match. Clear the filter to see the whole folder.'
-                      : 'This folder is empty. Drop a file here to upload it.'}
+                  <td colSpan={cols} class={styles.empty}>
+                    {results
+                      ? `No names below this folder contain "${results.query}".`
+                      : q || day
+                        ? 'No files match. Clear the filter to see the whole folder.'
+                        : 'This folder is empty. Drop a file here to upload it.'}
                   </td>
                 </tr>
               ) : (
                 rows.map((e, i) => (
                   <tr
-                    key={e.name}
+                    key={pathOf(e)}
                     ref={
                       windowed && i === 0 && !rowHeight
                         ? (el: HTMLTableRowElement | null) => {
@@ -703,7 +1135,13 @@ export default function Browser({
                           }
                         : undefined
                     }
-                    class={styles.row + (selected?.name === e.name ? ' ' + styles.selected : '')}
+                    class={
+                      styles.row +
+                      ((selected && pathOf(selected) === pathOf(e)) ||
+                      (e.dir && pathOf(e) === fresh)
+                        ? ' ' + styles.selected
+                        : '')
+                    }
                     tabIndex={0}
                     onClick={() => open(e)}
                     onKeyDown={(ev) => {
@@ -715,15 +1153,59 @@ export default function Browser({
                         <span class={e.dir ? styles.dirIcon : styles.fileIcon}>
                           {e.dir ? DIR_ICON : FILE_ICON}
                         </span>
-                        <span class={styles.mono}>{e.name}</span>
+                        <span class={styles.mono}>
+                          {results
+                            ? matchParts(e.name, results.query).map((p) =>
+                                p.hit ? <mark class={styles.hit}>{p.text}</mark> : p.text,
+                              )
+                            : e.name}
+                        </span>
                         {!e.dir && sameDay(dayOf(e), todayStart) && (
                           <span class={styles.tagNew}>New today</span>
                         )}
                       </span>
                     </td>
+                    {results && (
+                      <td>
+                        {(() => {
+                          const where = folderOf(e as Match, results.from);
+                          return (
+                            <button
+                              type="button"
+                              class={styles.where}
+                              title={`Open ${where === '.' ? results.from || server.host : joinPath(results.from, where)}`}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                // The folder searched is the one open: show() would keep the results.
+                                endResults();
+                                load(where === '.' ? results.from : joinPath(results.from, where));
+                              }}
+                            >
+                              {where}
+                            </button>
+                          );
+                        })()}
+                      </td>
+                    )}
                     <td class={styles.num}>{e.dir ? '' : formatSize(e.size)}</td>
                     <td class={styles.modified}>{formatWhen(e.mtime, today)}</td>
                     <td class={styles.num}>
+                      {e.dir && !results && (
+                        <span class={styles.rowActions}>
+                          <button
+                            type="button"
+                            class={`${ctl.iconBtn} ${styles.deleteBtn}`}
+                            aria-label={`Delete folder ${e.name}`}
+                            title="Delete folder"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              removeFolder(e);
+                            }}
+                          >
+                            {DELETE_ICON}
+                          </button>
+                        </span>
+                      )}
                       {!e.dir && (
                         <span class={styles.rowActions}>
                           <button
@@ -759,7 +1241,7 @@ export default function Browser({
               {end < visible.length && (
                 <tr aria-hidden="true" class={styles.spacer}>
                   <td
-                    colSpan={4}
+                    colSpan={cols}
                     style={{ height: `${(visible.length - end) * (rowHeight || 32)}px` }}
                   />
                 </tr>
@@ -771,9 +1253,9 @@ export default function Browser({
 
       {selected && (
         <Preview
-          key={joinPath(dir, selected.name) + selected.mtime}
+          key={pathOf(selected) + selected.mtime}
           entry={selected}
-          path={joinPath(dir, selected.name)}
+          path={pathOf(selected)}
           now={today}
           fetchStart={(path) => fetchStart(path, selected.name)}
           fetchWhole={(path) =>

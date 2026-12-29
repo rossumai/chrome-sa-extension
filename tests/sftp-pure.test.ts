@@ -235,3 +235,80 @@ describe('files the pane shows whole', () => {
     expect(mediaOf('png')).toBe(null);
   });
 });
+
+describe('folders', () => {
+  it('validates folder names', async () => {
+    const { folderNameProblem } = await import('../src/sftp/folders.js');
+    expect(folderNameProblem('', [])).toBe('Type a name.');
+    expect(folderNameProblem('.', [])).toBe('"." is not a folder name.');
+    expect(folderNameProblem('..', [])).toBe('".." is not a folder name.');
+    expect(folderNameProblem('a/b', [])).toBe('A name cannot contain "/".');
+    expect(folderNameProblem('archive', [{ name: 'archive', size: 0, mtime: 0, dir: true }])).toBe(
+      'A folder named "archive" is already here.',
+    );
+    expect(folderNameProblem('a.csv', [{ name: 'a.csv', size: 1, mtime: 0, dir: false }])).toBe(
+      'A file named "a.csv" is already here.',
+    );
+    for (const ok of ['untitled folder', 'Příjem', '.hidden'])
+      expect(folderNameProblem(ok, [])).toBeNull();
+  });
+});
+
+describe('search', () => {
+  it('highlights case-insensitive matches in a name', async () => {
+    const { matchParts } = await import('../src/sftp/folders.js');
+    expect(matchParts('old_inv_1042.pdf', 'INV_1042')).toEqual([
+      { text: 'old_', hit: false },
+      { text: 'inv_1042', hit: true },
+      { text: '.pdf', hit: false },
+    ]);
+    expect(matchParts('a.pdf', '')).toEqual([{ text: 'a.pdf', hit: false }]);
+  });
+
+  it('extracts the folder from a match relative to a starting folder', async () => {
+    const { folderOf } = await import('../src/sftp/folders.js');
+    const m = (path: string) => ({
+      name: path.split('/').pop()!,
+      path,
+      size: 0,
+      mtime: 0,
+      dir: false,
+    });
+    expect(folderOf(m('in/ap/x.pdf'), 'in/ap')).toBe('.');
+    expect(folderOf(m('in/ap/archive/2026-12/x.pdf'), 'in/ap')).toBe('archive/2026-12');
+    expect(folderOf(m('x.pdf'), '')).toBe('.');
+    expect(folderOf(m('a/b/x.pdf'), '')).toBe('a/b');
+  });
+
+  it('counts items and formats delete messages and summaries', async () => {
+    const { itemCount, deleteButtonLabel, countFacts } = await import('../src/sftp/folders.js');
+    const c = { ok: true, files: 1284, folders: 12, bytes: 432_640_000, depth: 3, complete: true };
+    expect(itemCount(c)).toBe(1296);
+    expect(deleteButtonLabel(c)).toBe('Delete folder and 1,296 items');
+    expect(deleteButtonLabel({ ok: true, files: 0, folders: 0, complete: true })).toBe(
+      'Delete folder',
+    );
+    expect(deleteButtonLabel({ ...c, complete: false })).toBe(
+      'Delete folder and at least 1,296 items',
+    );
+    expect(deleteButtonLabel({ ok: true, files: 1, folders: 0, complete: true })).toBe(
+      'Delete folder and 1 item',
+    );
+    expect(countFacts(c)).toEqual({
+      files: '1,284 (412.6 MB)',
+      folders: '12, down to 3 levels deep',
+    });
+    expect(countFacts({ ...c, complete: false })).toEqual({
+      files: 'at least 1,284 (412.6 MB)',
+      folders: 'at least 12',
+    });
+    expect(countFacts({ ok: true, files: 0, folders: 0, complete: true })).toBeNull();
+  });
+
+  it('words the done note from what rmtree deleted, the folder itself taken off', async () => {
+    const { deletedNote } = await import('../src/sftp/folders.js');
+    expect(deletedNote('archive', 1)).toBe('Deleted archive');
+    expect(deletedNote('archive', 2)).toBe('Deleted archive and 1 item');
+    expect(deletedNote('archive', 1301)).toBe('Deleted archive and 1,300 items');
+  });
+});
