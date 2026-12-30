@@ -16,6 +16,7 @@ beforeEach(() => {
   state = {};
   globalThis.chrome = {
     storage: {
+      onChanged: { addListener: () => {}, removeListener: () => {} },
       local: {
         get: vi.fn(async () => ({ ...state })),
         set: vi.fn(async (obj) => Object.assign(state, obj)),

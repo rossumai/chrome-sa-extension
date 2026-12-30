@@ -829,7 +829,10 @@ Enforced by tests, not by convention. Do not weaken them.
   `academyProgress` (per org origin, cap 3).
 - **Usage** — `usageConsent` (`true`/`false`/**absent**, where absent means never answered),
   `usageClientId` (minted lazily by the worker on the first event, deleted on revoke),
-  `usageAsked`; plus `usageSessionId` in `chrome.storage.session`.
+  `usageAsked`, `usageDeclinedAt` and `usageDeclines` (a "Not now" is asked again every 180 days; never
+  after "Don't ask again", offered only on a re-ask, or after turning it off; `usageDeclines` 1 is
+  "not now", 2 is "never"; `src/usage/consentRule.ts`); plus
+  `usageSessionId` in `chrome.storage.session`.
 - The Builder persists only `builderPanelWide`; the schema it keeps for Undo after a delete is
   a signal, never storage.
 - Galaxy, CIB deploy, rdc and SFTP persist nothing on the device (CIB keeps its credentials in component
@@ -1047,7 +1050,10 @@ older ones as history. Currently authoritative per area:
   (still the base record for the renderer, sanitizer, print and PDF; but every part of it that
   treats matching upstream localpages as a requirement is retired — see Localpages divergence
   below)
-- **Usage data** — `2026-08-19-usage-tracking-simplification-design.md`, a delta on
+- **Usage data** — `2026-12-30-usage-consent-periodic-ask-design.md` (the note, the
+  receipt, the 180-day re-ask and "Don't ask again"), a delta on
+  `2026-12-30-usage-consent-console-and-reask-design.md` (the ask in the Console), a delta on
+  `2026-08-19-usage-tracking-simplification-design.md`, a delta on
   `2026-08-03-feature-usage-measurement-design.md` (kept as the base record)
 - **Fabry Chat** — `2026-07-10-fabry-chat-console-design.md`,
   `2026-07-11-fabry-deep-verify-design.md`, `2026-07-13-fabry-agent-questions-design.md`,

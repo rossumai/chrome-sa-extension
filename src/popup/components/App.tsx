@@ -5,7 +5,7 @@ import MdhProvenancePanel from './MdhProvenancePanel.jsx';
 import ReviewingLockBanner from './ReviewingLockBanner.jsx';
 import UsageStrip, { UsageFooterButton, stripVisible } from './UsageStrip.jsx';
 import { track } from '../../usage/track.js';
-import { writeConsent } from '../usageConsent.js';
+import { useUsageConsent, type UsageChoice } from '../../usage/useUsageConsent.js';
 import { openConsoleTab, runInTab, detectSite, findRossumTabs, isConsoleTab } from '../utils.js';
 import { readAuthInfo, readPageFlag, togglePageFlag } from '../tab-readers.js';
 import { createUnlockCounter } from '../experimental.js';
@@ -72,18 +72,17 @@ export default function App({ tab }: { tab?: any }) {
   const [unlockCounter] = useState(() => createUnlockCounter());
   // Read on its own, NOT via STORAGE_TOGGLES: that loop coerces with !!, which
   // would turn "never answered" into "declined" for every existing install.
-  // Three-valued, plus `undefined` for "storage hasn't resolved yet".
-  const [consent, setConsent] = useState<boolean | null | undefined>(undefined);
-  // Has the overlay ever been shown? Separate from consent so the ask appears
-  // exactly ONCE; `undefined` until storage resolves, which is what keeps the
-  // overlay from flashing on every popup open.
-  const [asked, setAsked] = useState<boolean | undefined>(undefined);
+  // `consent` is three-valued, plus `undefined` for "storage hasn't resolved
+  // yet"; `asked` says whether the ask has ever been shown. The hook is shared
+  // with the Console, and also decides whether a decline is due for its re-ask.
+  const usage = useUsageConsent();
+  const { consent, asked } = usage;
   // Reopened-from-the-footer state. Never persisted: it is a view mode, not a
   // preference.
   const [reviewingUsage, setReviewingUsage] = useState(false);
   // Deliberately WITHOUT `reviewing`: this is "the first ask is on screen", not
   // "the surface is on screen". A footer reopen must not look like a fresh ask.
-  const askOnScreen = stripVisible({ consent });
+  const askOnScreen = stripVisible({ consent, due: usage.due });
 
   // Persist "asked" only once the ask has actually PAINTED. Writing it in the
   // storage callback meant a popup dismissed within that tick consumed the single
@@ -98,7 +97,7 @@ export default function App({ tab }: { tab?: any }) {
   // flag on each one. undefined = storage unresolved, true = already recorded.
   useEffect(() => {
     if (!askOnScreen || asked !== false) return;
-    Promise.resolve(chrome.storage.local.set({ usageAsked: true })).catch(() => {});
+    usage.markAsked();
   }, [askOnScreen, asked]);
 
   // Off Rossum, NetSuite and Coupa only: the open Rossum tabs, and the recently viewed
@@ -132,21 +131,6 @@ export default function App({ tab }: { tab?: any }) {
   }, []);
 
   useEffect(() => {
-    chrome.storage.local
-      .get(['usageConsent', 'usageAsked'])
-      .then((vals) => {
-        if (vals.usageConsent === true) setConsent(true);
-        else if (vals.usageConsent === false) setConsent(false);
-        else setConsent(null);
-        setAsked(vals.usageAsked === true);
-      })
-      .catch(() => {
-        // This read gates first paint, so a rejection must never leave the popup
-        // blank: fall back to "not consented, don't ask" — the footer control is
-        // still rendered, so usage data remains reachable.
-        setConsent(null);
-        setAsked(true);
-      });
     track('sa_popup_open');
   }, []);
 
@@ -167,11 +151,9 @@ export default function App({ tab }: { tab?: any }) {
   // Written straight to storage, NOT via the worker: the popup can be destroyed
   // immediately after this click, and a message needs the worker to wake first
   // (measured ~50ms, during which a reopened popup read "off").
-  const onUsageAnswer = (value: any) => {
-    setConsent(value);
-    setAsked(true);
+  const onUsageAnswer = (choice: UsageChoice) => {
     setReviewingUsage(false);
-    Promise.resolve(writeConsent(value)).catch(() => {});
+    usage.answer(choice);
   };
 
   const setStorageToggle = async (key: any, value: any) => {
@@ -327,7 +309,16 @@ export default function App({ tab }: { tab?: any }) {
           so it stays until answered instead of being spent on one showing. Sits
           outside the site branch below for the same reason the overlay used to:
           it must reach people whose current tab isn't Rossum/NetSuite/Coupa. */}
-      <UsageStrip consent={consent} reviewing={reviewingUsage} onAnswer={onUsageAnswer} />
+      <UsageStrip
+        consent={consent}
+        due={usage.due}
+        reask={usage.reask}
+        reviewing={reviewingUsage}
+        justShared={usage.justShared}
+        event="you opened this popup"
+        version={version}
+        onAnswer={onUsageAnswer}
+      />
 
       {isConsole ? (
         <ConsoleView
@@ -519,6 +510,7 @@ export default function App({ tab }: { tab?: any }) {
               <UsageFooterButton
                 asked={asked}
                 consent={consent}
+                neverAsk={usage.neverAsk}
                 onToggle={() => setReviewingUsage((v) => !v)}
               />
             </Fragment>

@@ -2,6 +2,8 @@
 import { h, Fragment } from 'preact';
 import { activeApp } from '../store.js';
 import Rail from './Rail.jsx';
+import UsageAsk from './UsageAsk.jsx';
+import askStyles from './UsageAsk.module.css';
 import MdhApp from '../../mdh/components/App.jsx';
 import AuditApp from '../../audit/components/App.jsx';
 import GalaxyApp from '../../galaxy/components/App.jsx';
@@ -77,12 +79,16 @@ export default function Console() {
   return (
     <Fragment>
       <Rail />
-      {view}
-      {cibOpened && cibC !== null && (
-        <div key="cib" style={{ display: app === 'cib' ? 'contents' : 'none' }}>
-          <CibApp connected={cibC} />
-        </div>
-      )}
+      {/* The usage-data ask sits above the active app, only while it is due. */}
+      <div class={askStyles.column}>
+        <UsageAsk />
+        {view}
+        {cibOpened && cibC !== null && (
+          <div key="cib" style={{ display: app === 'cib' ? 'contents' : 'none' }}>
+            <CibApp connected={cibC} />
+          </div>
+        )}
+      </div>
     </Fragment>
   );
 }

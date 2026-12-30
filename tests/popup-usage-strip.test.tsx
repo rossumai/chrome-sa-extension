@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 //
-// One consent surface, two modes. This replaced a blocking modal overlay
-// (`UsageCard` / `.usage-overlay`) which was both the first ask and the reopened
-// review; the modal, its scrim and `overlayMode` are gone. The strip blocks
-// nothing, which is what forces it to persist until ANSWERED rather than be
-// spent on a single showing.
+// The usage-data ask: a short note that opens with the question,
+// says why, and shows exactly what one event would send. Non-blocking, in flow, and on screen
+// until answered. Spec: docs/superpowers/specs/2026-12-30-usage-consent-periodic-ask-design.md.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { h, render } from 'preact';
 import UsageStrip, {
@@ -21,51 +19,117 @@ beforeEach(() => {
 
 const noop = () => {};
 const show: any = (props = {}) =>
-  render(<UsageStrip consent={null} reviewing={false} onAnswer={noop} {...props} />, root);
+  render(
+    <UsageStrip
+      consent={null}
+      reviewing={false}
+      event="you opened this popup"
+      version="641d48e"
+      onAnswer={noop}
+      {...props}
+    />,
+    root,
+  );
+const btn = (id: string) => root.querySelector(`[data-testid="${id}"]`);
 
 describe('UsageStrip — the first ask', () => {
   it('blocks nothing: no overlay, no scrim, no dialog semantics', () => {
     show();
     expect(root.querySelector(`.${usCss.usageStrip}`)).not.toBeNull();
-    expect(root.querySelector('.usage-overlay')).toBeNull();
     expect(root.querySelector('[role="dialog"]')).toBeNull();
     expect(root.querySelector('[aria-modal]')).toBeNull();
   });
 
-  it('states the reason in one sentence, and what it never includes', () => {
+  it('opens with the question and says why', () => {
     show();
-    const text: any = root.textContent;
-    expect(text).toContain('Help decide what gets built');
-    expect(text).toMatch(/Sharing usage data shows which features people actually use/);
-    expect(text).toMatch(/effort goes where it helps/);
-    expect(text).toMatch(/never your documents or customer data/);
+    const text: string = root.textContent;
+    expect(root.querySelector('#usage-strip-lead').textContent).toBe(
+      'Will you share which features you use?',
+    );
+    // No header above the question: the note opens with it, and is signed at the end.
+    expect(root.querySelector(`.${usCss.message}`).firstElementChild.className).toBe(
+      usCss.usageStripText,
+    );
+    expect(text).toMatch(/Good (morning|afternoon|evening)!/);
+    expect(text).toContain(
+      'We shape this extension around how people actually use it, so your use helps decide what we build next and what we retire.',
+    );
+    expect(text).toContain('It takes one click, and you can turn it off any time.');
   });
 
-  it('has no dismiss control at all — both buttons are real answers', () => {
+  it('claims nothing that can stop being true', () => {
     show();
-    expect(root.querySelector('.usage-strip-close')).toBeNull();
+    expect(root.textContent).not.toMatch(/free|Galaxy|last week|plugin|telemetry/i);
+  });
+
+  it('shows exactly what one event sends: the action just taken, the version, a random number', () => {
+    show();
+    const receipt = root.querySelector(`.${usCss.receipt}`);
+    expect(receipt.textContent).toContain('you opened this popup');
+    expect(receipt.textContent).toContain('641d48e');
+    expect(receipt.textContent).toContain('a random number');
+    expect(receipt.textContent).toContain('Never your documents, customer data or org.');
+    const link = receipt.querySelector('a');
+    expect(link.textContent.trim()).toBe('Everything sent ›');
+    expect(link.getAttribute('href')).toMatch(/PRIVACY\.md$/);
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('offers two answers, "Not now" and no "Don\'t ask again"', () => {
+    const answers: any[] = [];
+    show({ onAnswer: (v: any) => answers.push(v) });
+    expect(btn('usage-strip-accept').textContent.trim()).toBe('Yes, share usage data');
+    expect(btn('usage-strip-decline').textContent.trim()).toBe('Not now');
+    expect(btn('usage-strip-never')).toBeNull();
+    btn('usage-strip-accept').click();
+    btn('usage-strip-decline').click();
+    expect(answers).toEqual(['yes', 'notNow']);
+  });
+
+  it('is unsigned: no picture, no name, the buttons right under the message', () => {
+    show();
+    const text = root.querySelector(`.${usCss.usageStripText}`);
+    expect(text.nextElementSibling.className).toBe(usCss.usageStripActions);
+    expect(root.textContent).not.toMatch(/Martin|Maintainer|MZ/);
+    // Only the icons are hidden: the heart, the eye and the shield.
+    expect(root.querySelectorAll('[aria-hidden="true"]').length).toBe(3);
+  });
+
+  it('puts a decorative heart on the yes button, hidden from screen readers', () => {
+    show();
+    const heart = btn('usage-strip-accept').querySelector('svg');
+    expect(heart.getAttribute('aria-hidden')).toBe('true');
+    expect(heart.querySelector('path')).not.toBeNull();
+  });
+
+  it('marks the receipt with an eye and the never-line with a shield, both decorative', () => {
+    show();
+    for (const sel of [
+      `.${usCss.receiptCap} svg.${usCss.eye}`,
+      `.${usCss.receiptNever} svg.${usCss.shield}`,
+    ]) {
+      expect(root.querySelector(sel).getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
+  it('ends the thank-you with a check mark, on one row even in the wide layout', () => {
+    show({ justShared: true, wide: true });
+    const section = root.querySelector('section');
+    expect(section.className).not.toContain(usCss.isWide);
+    const mark = root.querySelector(`.${usCss.thanksMark}`);
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.querySelector('svg')).not.toBeNull();
+  });
+
+  it('says thank you without a picture either', () => {
+    show({ justShared: true });
+    expect(root.textContent).toContain('Thank you. That helps a lot.');
+    expect(root.textContent).not.toContain('MZ');
+  });
+
+  it('has no dismiss control at all — every button is a real answer', () => {
+    show();
     expect(root.querySelector('[aria-label="Close"]')).toBeNull();
-  });
-
-  it('offers both answers and reports them', () => {
-    const answers: any = [];
-    show({ onAnswer: (v: any) => answers.push(v) });
-    expect(root.querySelector('[data-testid="usage-strip-accept"]').textContent.trim()).toBe(
-      'Share usage data',
-    );
-    expect(root.querySelector('[data-testid="usage-strip-decline"]').textContent.trim()).toBe(
-      'No thanks',
-    );
-
-    root.querySelector('[data-testid="usage-strip-accept"]').click();
-    show({ onAnswer: (v: any) => answers.push(v) });
-    root.querySelector('[data-testid="usage-strip-decline"]').click();
-    expect(answers).toEqual([true, false]);
-  });
-
-  it('never says "plugin" — the product is an extension everywhere else', () => {
-    show();
-    expect(root.textContent).not.toMatch(/plugin/i);
   });
 
   it('renders nothing once answered, either way', () => {
@@ -81,73 +145,55 @@ describe('UsageStrip — the first ask', () => {
   });
 });
 
-describe('the disclosure is a link, not an in-popup block', () => {
-  it('links out to the full event list, unnumbered so it cannot go stale', () => {
-    show();
-    const link: any = root.querySelector(`.${usCss.usageStripLink}`);
-    expect(link.textContent.trim()).toBe("What's sent ›");
-    expect(link.textContent).not.toMatch(/\d/);
-    expect(link.getAttribute('href')).toMatch(/PRIVACY\.md$/);
-    expect(link.getAttribute('target')).toBe('_blank');
+describe('UsageStrip — the re-ask', () => {
+  it('shows a due re-ask, with "Don\'t ask again"', () => {
+    const answers: any[] = [];
+    show({ consent: false, due: true, reask: true, onAnswer: (v: any) => answers.push(v) });
+    expect(root.textContent).toContain('Prefer not to? "Don\'t ask again" hides this for good.');
+    expect(root.textContent).not.toContain('It takes one click');
+    btn('usage-strip-never').click();
+    expect(answers).toEqual(['never']);
   });
 
-  it('carries no ledger of its own — PRIVACY.md is the only place it lives', () => {
-    show();
-    expect(root.querySelector('details')).toBeNull();
-    expect(root.textContent).not.toContain("What's NEVER sent");
-    expect(root.textContent).not.toContain('extension version');
-  });
-
-  it('stays three short elements, so it costs almost no vertical space', () => {
-    show();
-    const strip: any = root.querySelector(`.${usCss.usageStrip}`);
-    expect([...strip.children].map((el) => el.tagName)).toEqual(['P', 'DIV']);
-    expect(strip.querySelectorAll('button')).toHaveLength(2);
+  it('stays hidden when not due', () => {
+    show({ consent: false, due: false, reask: true });
+    expect(root.textContent).toBe('');
   });
 });
 
-describe('UsageStrip — reopened for review', () => {
+describe('UsageStrip — after "Yes"', () => {
+  it('says thank you once, and how to turn it off', () => {
+    show({ consent: true, justShared: true });
+    expect(root.textContent).toContain('Thank you. That helps a lot.');
+    expect(root.textContent).toContain('You can turn it off any time from the footer.');
+    expect(btn('usage-strip-accept')).toBeNull();
+  });
+});
+
+describe('UsageStrip — reopened from the footer', () => {
   it('reopens for an answered user only when review is requested', () => {
     for (const consent of [true, false]) {
       show({ consent, reviewing: false });
       expect(root.querySelector(`.${usCss.usageStrip}`)).toBeNull();
-
       show({ consent, reviewing: true });
-      expect(root.querySelector(`.${usCss.usageStrip}`)).not.toBeNull();
-      expect(root.textContent).toContain('Help decide what gets built');
+      expect(root.querySelector('#usage-strip-lead')).not.toBeNull();
     }
   });
 
-  it('does not restate the current setting — the footer button already shows it', () => {
-    // The user reached this by clicking a control labelled "Usage data on"/"off"
-    // with a state dot, so repeating it here only costs vertical space in a
-    // popup Chrome caps at 600px.
-    show({ consent: true, reviewing: true });
-    expect(root.querySelector('[data-testid="usage-current-state"]')).toBeNull();
-    expect(root.textContent).not.toMatch(/Currently/);
-  });
-
-  it('has no close button either — the footer control that opened it closes it', () => {
-    show({ consent: true, reviewing: true });
-    expect(root.querySelector('.usage-strip-close')).toBeNull();
-    expect(root.querySelector('[aria-label="Close"]')).toBeNull();
-  });
-
-  it('renders markup IDENTICAL to the ask, so there is only one thing to style', () => {
-    // Nothing about the surface depends on `reviewing` any more: it decides
-    // whether the strip is on screen and nothing else. Any future per-mode
-    // difference has to be added deliberately, and this fails when it is.
-    show({ consent: null, reviewing: false });
-    const askHtml: any = root.querySelector(`.${usCss.usageStrip}`).outerHTML;
-    show({ consent: true, reviewing: true });
-    expect(root.querySelector(`.${usCss.usageStrip}`).outerHTML).toBe(askHtml);
-  });
-
-  it('can turn usage data off from the reopened strip', () => {
-    const answers: any = [];
+  it('a sharing user can keep sharing or turn it off', () => {
+    const answers: any[] = [];
     show({ consent: true, reviewing: true, onAnswer: (v: any) => answers.push(v) });
-    root.querySelector('[data-testid="usage-strip-decline"]').click();
-    expect(answers).toEqual([false]);
+    expect(btn('usage-strip-accept').textContent.trim()).toBe('Keep sharing usage data');
+    expect(btn('usage-strip-decline').textContent.trim()).toBe('Turn off');
+    btn('usage-strip-decline').click();
+    expect(answers).toEqual(['notNow']);
+  });
+});
+
+describe('UsageStrip — wide layout (the Console)', () => {
+  it('marks the note wide, so the receipt sits beside the message', () => {
+    show({ wide: true });
+    expect(root.querySelector(`.${usCss.usageStrip}`).classList.contains(usCss.isWide)).toBe(true);
   });
 });
 
@@ -166,16 +212,9 @@ describe('stripVisible — answered, not merely shown', () => {
     expect(stripVisible({})).toBe(false);
   });
 
-  it('does NOT depend on whether the ask has been shown before', () => {
-    // The whole point: a strip nobody is forced to look at has to survive repeat
-    // opens until answered, or it is missed and the answer never comes.
-    expect(
-      // `asked` is deliberately along for the ride: the assertion is that it does not matter.
-      stripVisible({ consent: null, asked: true } as any),
-    ).toBe(true);
-  });
-
-  it('an explicit review reopens it whatever the answer was', () => {
+  it('shows a due re-ask, an explicit review, and the thank-you', () => {
+    expect(stripVisible({ consent: false, due: true })).toBe(true);
+    expect(stripVisible({ consent: true, justShared: true })).toBe(true);
     for (const consent of [true, false, null]) {
       expect(stripVisible({ consent, reviewing: true })).toBe(true);
     }
@@ -220,6 +259,14 @@ describe('UsageFooterButton', () => {
       render(<UsageFooterButton asked={asked} consent={null} onToggle={noop} />, root);
       expect(root.querySelector('[data-testid="usage-footer-button"]')).toBeNull();
     }
+  });
+
+  it('says no more asks are coming after "Don\'t ask again"', () => {
+    render(<UsageFooterButton asked consent={false} neverAsk onToggle={noop} />, root);
+    const b: any = root.querySelector('[data-testid="usage-footer-button"]');
+    expect(b.title).toBe(
+      "Usage data is off and we won't ask again. Click to see what it does, or turn it on.",
+    );
   });
 
   it('still renders when the ask was never answered — the only way back in', () => {

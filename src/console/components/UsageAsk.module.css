@@ -1,0 +1,42 @@
+/* The Console's usage-data ask, above the active app, and the column that holds the two. The
+   strip itself is styled by src/popup/components/UsageStrip.module.css; the popup-only tokens it
+   reads are mapped onto the Console's here, scoped to the strip. */
+
+.column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Each app's root (AppShell .root) is flex: 1; in a column it must also be allowed to shrink
+   below its content, or the strip would push the app past the window. */
+.column > * {
+  min-height: 0;
+}
+
+.ask {
+  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-base);
+  --shadow-card: var(--shadow);
+  --accent-dim: var(--accent-hover);
+  --text-hint: var(--text-secondary);
+  --accent-glow: var(--info-bg);
+}
+
+/* Printing an Architect specification unwinds the column like #app (src/console/global.css), and
+   the ask is never printed. */
+@media print {
+  :global(body:has(.docs-pane)) .column {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  .ask {
+    display: none !important;
+  }
+}

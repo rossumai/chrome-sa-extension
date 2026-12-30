@@ -1,74 +1,234 @@
 /* ── Usage data (opt-in) ───────────────────────────────────────────────────── */
-/* The one-time consent overlay, plus the footer control that reopens it. The
-   overlay is fixed-position, so it neither is clipped by nor contributes to
-   Chrome's 600px popup height cap. */
-/* Modal overlay over the WHOLE popup, on every site. Fixed positioning escapes
-   #app's `overflow: hidden`, so the card is never clipped by the 600px cap; the
-   overlay itself scrolls if the card is ever taller than the popup. */
-/* ── usage-data first ask (non-blocking strip) ──────────────
-   In FLOW at the top of the popup body, not over it. Sized and spaced like a
-   .card so it reads as part of the popup rather than an interruption; the accent
-   left border is the only thing marking it out. Because it blocks nothing it
-   persists until answered — see the header note in UsageStrip.jsx. */
+/* The ask, plus the footer control that reopens it. */
+/* ── the usage-data ask: a short note ─────────────
+   In FLOW at the top of the popup body (and above the Console's app), not over it.
+   It blocks nothing, so it stays until answered (see the header of UsageStrip.tsx).
+   A 3px gradient bar on top marks it out.
+   Spec: docs/superpowers/specs/2026-12-30-usage-consent-periodic-ask-design.md. */
 .usageStrip {
+  /* The popup's #app is a max-height flex column. Shrinkable, this card (overflow: hidden, for
+     the bar below) was squeezed and its receipt clipped; the app's own content scrolls instead. */
+  flex: none;
+  position: relative;
   margin: 10px 14px 0;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  border-left: 3px solid var(--accent);
+  padding: 14px 14px 12px;
+  border-radius: 10px;
+  overflow: hidden;
   background: var(--bg-card);
   box-shadow: var(--shadow-card);
+  --usage-ring-a: var(--accent);
+  --usage-ring-b: #7c3aed;
+  --usage-ring-c: #db2777;
+  --usage-key: #7c3aed;
+  --usage-str: #0f766e;
+  --usage-ok: #22883e;
 }
 
-.usageStripText {
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--text-secondary);
+@media (prefers-color-scheme: dark) {
+  .usageStrip {
+    --usage-ring-b: #a78bfa;
+    --usage-ring-c: #f472b6;
+    --usage-key: #a78bfa;
+    --usage-str: #5eead4;
+    --usage-ok: #34d058;
+  }
 }
 
-.usageStripText b {
-  font-weight: 600;
+.usageStrip::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    var(--usage-ring-a),
+    var(--usage-ring-b) 55%,
+    var(--usage-ring-c)
+  );
+}
+
+/* The Console and the wide (Rossum-tab) popup: the message on the left, the receipt beside it. */
+:global(body.popup-wide) .usageStrip:not(.isThanks),
+.isWide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 22px;
+  align-items: start;
+}
+
+:global(body.popup-wide) .receipt,
+.isWide .receipt {
+  margin-top: 0;
+}
+
+/* In the popup it sits at the row's far edge; across a wide message that edge is too far away. */
+:global(body.popup-wide) .usageStripNever,
+.isWide .usageStripNever {
+  margin-left: 8px;
+}
+
+.isThanks {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.thanksMark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent-glow);
+  color: var(--accent);
+}
+
+.thanksTitle {
+  font-size: 12.5px;
+  font-weight: 650;
   color: var(--text-primary);
 }
 
-/* The action row. `display: flex` is load-bearing for BOTH the button spacing
-   and the right-aligned link below it (margin-left: auto is inert without it),
-   and jsdom cannot see either — this rule was deleted by accident on 2026-08-19
-   and every test stayed green. tests/popup-usage-strip-css.test.ts guards it. */
-.usageStripActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+.thanksNote {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--text-secondary);
 }
 
-/* Pushed to the far edge of the action row: the disclosure is available, not in
-   the way, and it costs no vertical space at all. PRIVACY.md is the only place
-   the per-event ledger lives (owner, 2026-08-19). */
-.usageStripLink {
+.usageStripText {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.question {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.greeting {
+  color: var(--text-primary);
+}
+
+/* The receipt: what one event looks like, with a link to the full list. */
+.receipt {
+  margin-top: 11px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--bg-base);
+}
+
+.receiptCap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-hint);
+}
+
+.eye {
+  flex: none;
+}
+
+.shield {
+  flex: none;
+  color: var(--usage-ok);
+}
+
+/* Pushed to the far edge of the caption row; inert unless .receiptCap is flex. */
+.receiptLink {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--accent);
   text-decoration: none;
 }
 
-.usageStripLink:hover {
+.receiptLink:hover {
   text-decoration: underline;
 }
 
+.receiptRows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 10px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10.8px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.receiptRows dt {
+  color: var(--usage-key);
+}
+
+.receiptRows dd {
+  margin: 0;
+  color: var(--usage-str);
+  overflow-wrap: anywhere;
+}
+
+.receiptNever {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 10.8px;
+  color: var(--text-secondary);
+}
+
+/* The action row. `display: flex` is load-bearing and jsdom cannot see it — this rule was
+   deleted by accident on 2026-08-19 and every test stayed green.
+   tests/popup-usage-strip-css.test.ts guards it. It wraps, so a re-ask's third button fits
+   at 380px. */
+.usageStripActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 12px;
+}
+
 .usageStripYes,
-.usageStripNo {
+.usageStripNo,
+.usageStripNever {
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .usageStripYes {
-  padding: 4px 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--accent);
+  box-shadow: 0 2px 6px var(--accent-glow);
   color: #fff;
   font-weight: 600;
+}
+
+.heart {
+  flex: none;
 }
 
 .usageStripYes:hover {
@@ -78,14 +238,26 @@
 
 /* Borderless, so declining never competes with accepting for attention. */
 .usageStripNo {
-  padding: 4px 8px;
+  padding: 6px 8px;
   border: 0;
   background: none;
   color: var(--text-secondary);
 }
 
-.usageStripNo:hover {
+.usageStripNo:hover,
+.usageStripNever:hover {
   color: var(--text-primary);
+}
+
+.usageStripNever {
+  margin-left: auto;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Always-reachable on/off control in the footer — the only region rendered on

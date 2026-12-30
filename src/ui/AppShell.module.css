@@ -7,6 +7,11 @@
   display: flex;
   flex: 1;
   min-width: 0;
+  /* The Console stacks the usage-data ask above the app (src/console/components/UsageAsk.tsx), so
+     the root is a column's flex item and must be allowed to shrink below its content. Set here,
+     not only by the column's child rule, because CIB's root sits inside a display: contents
+     wrapper that rule cannot see through. */
+  min-height: 0;
 }
 
 .main {

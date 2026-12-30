@@ -45,7 +45,7 @@ async function post(d: any, name: string, clientId: string) {
   await d.fetch(d.endpoint(), { method: 'POST', body: JSON.stringify(body) });
 }
 
-// NOTE: consent is written by the popup itself (src/popup/usageConsent.js), not
+// NOTE: consent is written by the page that asked (src/usage/consent.ts), not
 // through this worker — see the measurement in that file. This module only READS
 // it.
 // Returns how many requests were sent. Never rejects: a usage-reporting failure must

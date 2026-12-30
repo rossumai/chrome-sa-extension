@@ -32,7 +32,7 @@ your device.
 
 Usage data reports **which of the extension's own features you use**, so unused
 features get removed instead of maintained and useful ones get improved. It is off
-by default and does nothing until you enable it in the extension popup. Turning it
+by default and does nothing until you enable it in the extension popup or the Console. Turning it
 off deletes both random identifiers described below, so a later re-enable cannot be
 linked to earlier data.
 
@@ -163,7 +163,8 @@ Event data is retained in Google Analytics for at most 14 months.
 ## Your choices
 
 Enable or disable usage data at any time in the extension popup. Disabling deletes
-the identifier. Uninstalling the extension removes everything stored on your
+the identifier. If you answer "Not now", we ask again after 180 days. From the second ask on,
+"Don't ask again" stops the asks for good. If you turn usage data off yourself, we never ask again. Uninstalling the extension removes everything stored on your
 device.
 
 ## Limited Use

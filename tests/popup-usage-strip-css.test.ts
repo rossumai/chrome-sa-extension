@@ -23,15 +23,37 @@ describe('usage strip layout rules survive edits', () => {
     expect(b).toMatch(/gap:/);
   });
 
-  it('the disclosure link is pushed to the right edge', () => {
-    // Inert unless the row above is a flex container, which is why both are
+  it('the action row wraps, so a re-ask fits at 380px', () => {
+    expect(block('.usageStripActions')).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it('the "Everything sent" link is pushed to the right edge of the caption row', () => {
+    // Inert unless the caption row is a flex container, which is why both are
     // asserted together rather than in isolation.
-    expect(block('.usageStripLink')).toMatch(/margin-left:\s*auto/);
+    expect(block('.receiptCap')).toMatch(/display:\s*flex/);
+    expect(block('.receiptLink')).toMatch(/margin-left:\s*auto/);
+  });
+
+  it("the strip never shrinks in the popup's height-capped column", () => {
+    // #app is a max-height flex column; with overflow: hidden (for the top bar) a
+    // shrinkable strip was squeezed and its receipt and buttons clipped (2026-12-30).
+    expect(block('.usageStrip')).toMatch(/flex:\s*none/);
+  });
+
+  it('colours the receipt values and the shield', () => {
+    expect(block('.receiptRows dd')).toMatch(/color:\s*var\(--usage-str\)/);
+    expect(block('.shield')).toMatch(/color:\s*var\(--usage-ok\)/);
+  });
+
+  it('the wide popup lays the receipt beside the message', () => {
+    expect(css).toMatch(
+      /:global\(body\.popup-wide\) \.usageStrip:not\(\.isThanks\),\n\.isWide \{[^}]*grid-template-columns/,
+    );
   });
 
   it('the strip itself is still a card-like block in flow, not an overlay', () => {
     const b = block('.usageStrip');
     expect(b).not.toMatch(/position:\s*(fixed|absolute)/);
-    expect(b).toMatch(/border-left:/);
+    expect(block('.usageStrip::before')).toMatch(/linear-gradient/);
   });
 });

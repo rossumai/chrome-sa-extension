@@ -23,6 +23,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   globalThis.chrome = {
     storage: {
+      onChanged: { addListener: () => {}, removeListener: () => {} },
       local: {
         get: vi.fn(async () => ({ usageAsked: true })),
         set: vi.fn(async () => {}),

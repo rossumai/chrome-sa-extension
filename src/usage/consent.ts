@@ -24,6 +24,7 @@ export const defaultDeps = {
 export function writeConsent(
   value: boolean,
   deps: Partial<typeof defaultDeps> = {},
+  extra: Record<string, unknown> = {},
 ): Promise<unknown> {
   const d = { ...defaultDeps, ...deps };
   if (value === true) return d.setLocal({ usageConsent: true });
@@ -37,6 +38,7 @@ export function writeConsent(
   // PRIVACY.md promises the opposite.
   const removed = d.removeLocal(['usageClientId']);
   const session = d.removeSession(['usageSessionId']);
-  const written = d.setLocal({ usageConsent: false });
+  // `extra` is the decline record (src/usage/consentRule.ts), in the same write as the flag.
+  const written = d.setLocal({ usageConsent: false, ...extra });
   return Promise.all([written, removed, session]);
 }

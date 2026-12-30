@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { writeConsent } from '../src/popup/usageConsent.js';
+import { writeConsent } from '../src/usage/consent.js';
 
 // The consent flag must be durable the instant the click handler runs, because
 // the popup can be destroyed immediately afterwards. VERIFIED 2026-08-03: routing
@@ -62,5 +62,15 @@ describe('writeConsent', () => {
       await writeConsent(v as boolean, d);
       expect(d.calls).toContainEqual(['set', { usageConsent: false }]);
     }
+  });
+
+  it('a decline writes its record in the same set as the flag', async () => {
+    const d = makeDeps();
+    await writeConsent(false, d, { usageDeclinedAt: 5, usageDeclines: 1 });
+    expect(d.calls).toContainEqual([
+      'set',
+      { usageConsent: false, usageDeclinedAt: 5, usageDeclines: 1 },
+    ]);
+    expect(d.calls.length).toBe(3);
   });
 });
