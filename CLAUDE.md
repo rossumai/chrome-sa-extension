@@ -207,7 +207,7 @@ beside it — see Ruff under Dependencies) and `console/doc-print` (`src/docs/pr
 |---|---|
 | `src/rossum/index.ts` · `src/netsuite/index.ts` · `src/coupa/index.ts` | content scripts |
 | `src/popup/popup.tsx` | extension popup (Preact) |
-| `src/console/index.tsx` | Console page — an app rail over ten apps |
+| `src/console/index.tsx` | Console page — an app rail over nine apps |
 | `src/background/index.ts` | MV3 service worker |
 | `src/devtools/devtools.ts` · `src/devtools/panel.tsx` | DevTools "Rossum" panel |
 | `src/sidepanel/index.tsx` | Chrome side panel |
@@ -238,7 +238,7 @@ the name shows without waiting for it), since orgs in one group share a hostname
 white-labelled logo, so only the user menu (mounted by MUI only while open) said which one you are
 in. `org-name` shows it in a one-line pill on the right of the header, just left of its buttons,
 on EVERY screen, the review screen included; the Console's Dataset Management and Audit Log
-connection bars append it too (`src/console/orgName.ts`, through `galaxyApi.get`; the signal lives
+connection bars append it too (`src/console/orgName.ts`, through `inspectorApi.get`; the signal lives
 in `src/console/store.ts`). Both take it from `GET /organizations` and only when that lists
 exactly ONE organization (`currentOrg` in `src/rossum/orgName.ts`, loaded by
 `src/rossum/orgSource.ts` for both, so the two can never disagree) — `auth/user`'s `organization`
@@ -298,10 +298,12 @@ the other's elements (measured 2026-11-16: a tether vanished until a refresh).
 
 ### Console apps (`src/console/`)
 
-An app-switcher rail over ten apps. Adding one touches three hardcoded switch points
+An app-switcher rail over nine apps. Adding one touches three hardcoded switch points
 (`apps.tsx` APPS, `Console.tsx` render switch, `boot.ts` `isValidApp`) plus `console/index.tsx`;
 a gated one also goes in `boot.ts` `GATED_APPS`. The popup's Console view numbers the apps 1–9
-for its keys, so a tenth has no number.
+for its keys, so a tenth would have no number. **Galaxy** (a 3D graph of the org) was removed on
+2026-12-30 (owner): GA4 showed people tried it once or twice and did not return. A tab or seed
+still holding `consoleActiveApp: 'galaxy'` falls back like any unknown app.
 `Console.tsx` unmounts the app you leave — except CIB deploy, which stays mounted (hidden) once
 opened, because its form, log and a deploy in flight live in component state.
 
@@ -353,9 +355,6 @@ opened, because its form, log and a deploy in flight live in component state.
   undoable edit (or in the open rule's or hook's editor), and only the user's Save writes it.
   Layout is tuned for a 13" screen (1440px): the grid drops columns while a panel is open
   rather than scroll sideways.
-- **Galaxy** (`src/galaxy/`) — the live org as a 3D force graph on raw three.js + d3-force-3d.
-  `3d-force-graph` is deliberately avoided: its ngraph engine uses `new Function`, which the
-  Console page's MV3 CSP forbids.
 - **Inspector** (`src/inspector/`) — read-only "what happened to this annotation, and why" as one
   progressively-filling Diagnosis Report: a deterministic evidence model and verdict
   (`evidence.ts`), then a Fabry narrative with `[e:<id>]` citations (`synthesize.ts`).
@@ -787,7 +786,7 @@ Enforced by tests, not by convention. Do not weaken them.
 - Guard Chrome-only APIs for jsdom (`CSS.escape`, `scrollIntoView`), and use the repo's own tween
   (`src/mdh/smoothScroll.ts`) for navigation jumps rather than `behavior: 'smooth'`, whose
   duration scales with distance (measured ≥1481ms vs 198ms).
-- **A 429 is never "empty" and never retried automatically.** The Inspector, Galaxy, Builder and
+- **A 429 is never "empty" and never retried automatically.** The Inspector, Builder and
   popup-provenance transports throw `rateLimitError` from `src/net/rateLimit.ts` (the DevTools,
   Dataset Management, Audit, changelog, Academy and content-script transports do not yet), and
   code that maps an error to an empty result (`safe()` in the Inspector, `loadSchemaForQueue` in
@@ -835,7 +834,7 @@ Enforced by tests, not by convention. Do not weaken them.
   `usageSessionId` in `chrome.storage.session`.
 - The Builder persists only `builderPanelWide`; the schema it keeps for Undo after a delete is
   a signal, never storage.
-- Galaxy, CIB deploy, rdc and SFTP persist nothing on the device (CIB keeps its credentials in component
+- CIB deploy, rdc and SFTP persist nothing on the device (CIB keeps its credentials in component
   state only; its checkpoint lives in the org; rdc's sync state lives in each org; SFTP's servers are hooks in the org, and its
   folder sizes live in memory for the visit). SFTP keeps only
   `sftpLocation` (the open server's hook id and folder) in the tab's `sessionStorage`, so a
@@ -967,7 +966,6 @@ card that DOES grow moves its own top edge by half the delta, so growth is never
   `src/` imports are declared, so they no longer depend on transitive hoisting.
 - **json5** — lenient parsing for the pipeline editor (trailing commas, unquoted keys)
 - **beautiful-mermaid** — diagrams; one flat ~1.5MB module, so it ships as its own lazy entry
-- **three** + **d3-force-3d** — Galaxy (~360KB)
 - **@codemirror/lang-python** — Python highlighting in the Builder's formula editor
 - **@astral-sh/ruff-wasm-web** — the Builder's Format button: Ruff's Python formatter as
   WebAssembly, its own lazy bundle `console/ruff` (`src/builder/ruffEntry.ts`), script-injected
@@ -1085,7 +1083,6 @@ older ones as history. Currently authoritative per area:
   `2026-11-13-popup-off-site-view-design.md` (the views off Rossum, NetSuite and Coupa)
 - **Configuration changelog** — `2026-09-29-config-changelog-in-context-design.md` (the
   DevTools version rail and diff for the open object; the pure core in `src/changelog/`)
-- **Galaxy** — `2026-06-04-galaxy-3d-org-birdview-design.md`
 - **CIB deploy** — `2026-11-24-cib-deploy-without-secret-design.md` (deploy and upgrade without
   the Coupa client secret), a delta on `2026-11-16-cib-upgrade-design.md` (the install record, Upgrade, the
   `app.js` bundle rename), a delta on `2026-11-02-cib-deploy-auto-target-design.md` (latest
@@ -1097,7 +1094,7 @@ older ones as history. Currently authoritative per area:
   editing model and Save)
 - **Release automation** — `2026-06-12-chrome-web-store-auto-release-design.md`
 - **API calls and 429s** — `2026-10-13-api-call-reduction-design.md` (the Inspector request
-  scope, Galaxy's abort on 429, the popup's background checks)
+  scope, the popup's background checks)
 - **SFTP** — `2026-12-30-sftp-folder-sizes-design.md` (the folder line and recursive folder sizes
   measured on request; it replaces `2026-12-30-sftp-overview-auto-count-design.md` and
   `2026-12-30-sftp-folder-overview-design.md`, which never reached a release), a delta on `2026-12-29-sftp-search-and-folders-design.md` (search

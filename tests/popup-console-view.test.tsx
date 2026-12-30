@@ -98,7 +98,6 @@ describe('ConsoleView — the app list', () => {
       'Builder',
       'Inspector',
       'Fabry',
-      'Galaxy',
     ]);
     expect(rows()[0].textContent).toContain('Dataset Management');
     expect(rows()[6].querySelector(`.${offCss.offsiteKbd}`)!.textContent).toBe('7');
@@ -107,11 +106,11 @@ describe('ConsoleView — the app list', () => {
 
   it('adds Academy and rdc when unlocked', () => {
     mount({ unlocked: true });
-    expect(rows()).toHaveLength(10);
-    expect(rows()[8].textContent).toContain('Onboarding training');
-    expect(rows()[9].textContent).toContain('Deployments between orgs');
-    // Keys 1-9 only: the tenth app is reached by a click.
-    expect(rows()[9].querySelector(`.${offCss.offsiteKbd}`)!.textContent).toBe('');
+    expect(rows()).toHaveLength(9);
+    expect(rows()[7].textContent).toContain('Onboarding training');
+    expect(rows()[8].textContent).toContain('Deployments between orgs');
+    // Nine apps, so every one has a key.
+    expect(rows()[8].querySelector(`.${offCss.offsiteKbd}`)!.textContent).toBe('9');
   });
 
   it("marks the tab's current app", () => {
@@ -122,8 +121,8 @@ describe('ConsoleView — the app list', () => {
 
   it('switches that Console tab on a click, and closes', () => {
     mount();
-    rows()[7].click();
-    expect(view.dispatchEvent.mock.calls[0][0].detail).toBe('galaxy');
+    rows()[6].click();
+    expect(view.dispatchEvent.mock.calls[0][0].detail).toBe('fabry');
     expect(window.close).toHaveBeenCalled();
   });
 

@@ -11,13 +11,12 @@ describe('the Console app list shared by the rail and the popup', () => {
       'builder',
       'inspector',
       'fabry',
-      'galaxy',
     ]);
   });
 
   it('adds the gated apps at the end when unlocked', () => {
     const ids = visibleApps(true).map((a) => a.id);
-    expect(ids).toHaveLength(10);
+    expect(ids).toHaveLength(9);
     expect(ids.slice(-2)).toEqual(['academy', 'rdc']);
   });
 

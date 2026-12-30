@@ -1,4 +1,4 @@
-// Lazy entry point, like initGalaxy/initInspector/initFabry. Auth reuses the
+// Lazy entry point, like initInspector/initFabry. Auth reuses the
 // Console's consoleAuth_<uuid> → sessionStorage credentials; no new auth path.
 import * as store from './store.js';
 import { PROGRESS_KEY } from '../training/storage.js';

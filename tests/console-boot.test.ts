@@ -13,8 +13,9 @@ describe('isValidApp', () => {
   it('accepts known apps only', () => {
     expect(isValidApp('mdh')).toBe(true);
     expect(isValidApp('audit')).toBe(true);
-    expect(isValidApp('galaxy')).toBe(true);
     expect(isValidApp('builder')).toBe(true);
+    // Retired 2026-12-30: a tab or seed still holding it falls back like any unknown app.
+    expect(isValidApp('galaxy')).toBe(false);
     expect(isValidApp('nope')).toBe(false);
     expect(isValidApp(undefined)).toBe(false);
   });
@@ -150,7 +151,7 @@ describe('gated apps (academy, rdc)', () => {
     expect(appAfterGateChange('rdc', false)).toBe('mdh');
     expect(appAfterGateChange('rdc', true)).toBe('rdc');
     expect(appAfterGateChange('academy', false)).toBe('mdh');
-    for (const app of ['mdh', 'audit', 'galaxy', 'inspector', 'fabry', 'cib', 'sftp'] as const)
+    for (const app of ['mdh', 'audit', 'inspector', 'fabry', 'cib', 'sftp'] as const)
       expect(appAfterGateChange(app, false)).toBe(app);
   });
 });

@@ -59,9 +59,9 @@ describe('resolveTabState', () => {
 
 describe('writeTabState', () => {
   it('writes the value to BOTH sessionStorage (JSON) and chrome.storage.local (native)', () => {
-    writeTabState('consoleActiveApp', 'galaxy');
-    expect(JSON.parse(sessionStorage.getItem('consoleActiveApp')!)).toBe('galaxy');
-    expect(store.consoleActiveApp).toBe('galaxy');
+    writeTabState('consoleActiveApp', 'fabry');
+    expect(JSON.parse(sessionStorage.getItem('consoleActiveApp')!)).toBe('fabry');
+    expect(store.consoleActiveApp).toBe('fabry');
   });
 
   it('never throws when chrome.storage is unavailable', () => {

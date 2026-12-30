@@ -36,9 +36,6 @@ import { initMdh } from '../mdh/index.jsx';
 import * as auditApi from '../audit/api.js';
 import * as auditStore from '../audit/store.js';
 import { initAudit } from '../audit/index.jsx';
-import * as galaxyApi from '../galaxy/api.js';
-import * as galaxyStore from '../galaxy/store.js';
-import { initGalaxy } from '../galaxy/index.jsx';
 import * as inspectorApi from '../inspector/api.js';
 import * as inspectorStore from '../inspector/store.js';
 import { initInspector } from '../inspector/index.jsx';
@@ -58,7 +55,6 @@ const TITLES = {
   mdh: 'Dataset Management — Rossum SA',
   audit: 'Audit Logs — Rossum SA',
   builder: 'Builder — Rossum SA',
-  galaxy: 'Org Galaxy — Rossum SA',
   inspector: 'Inspector — Rossum SA',
   fabry: 'Mr. Fabry — Rossum SA',
   cib: 'CIB deploy — Rossum SA',
@@ -73,7 +69,6 @@ const APP_EVENTS: Record<string, any> = {
   mdh: 'sa_console_app_mdh',
   audit: 'sa_console_app_audit',
   builder: 'sa_console_app_builder',
-  galaxy: 'sa_console_app_galaxy',
   inspector: 'sa_console_app_inspector',
   fabry: 'sa_console_app_fabry',
   cib: 'sa_console_app_cib',
@@ -100,7 +95,6 @@ function resolveAuthId() {
 
 let mdhInited = false;
 let auditInited = false;
-let galaxyInited = false;
 let inspectorInited = false;
 let fabryInited = false;
 let academyInited = false;
@@ -118,10 +112,6 @@ function ensureInited(app: any) {
   if (app === 'audit' && !auditInited) {
     auditInited = true;
     return initAudit();
-  }
-  if (app === 'galaxy' && !galaxyInited) {
-    galaxyInited = true;
-    return initGalaxy();
   }
   if (app === 'inspector' && !inspectorInited) {
     inspectorInited = true;
@@ -220,7 +210,6 @@ async function boot() {
     // of a spinner that never resolves.
     mdhStore.connected.value = false;
     auditStore.connected.value = false;
-    galaxyStore.connected.value = false;
     inspectorStore.connected.value = false;
     fabryStore.connected.value = false;
     academyStore.connected.value = false;
@@ -241,25 +230,18 @@ async function boot() {
   auditStore.token.value = token;
   auditApi.init(domain, token);
 
-  galaxyStore.domain.value = domain;
-  galaxyStore.token.value = token;
-  galaxyApi.init(domain, token);
-  // The organization's name, for the Dataset Management and Audit Log connection lines,
-  // behind the same switch as the name in the Rossum header. Never awaited: the bars
-  // show the domain alone until (or unless) it resolves.
-  if (orgNameOn(stored.orgNameEnabled)) {
-    resolveOrgLabel(galaxyApi.get, (label) => {
-      connectedOrg.value = label;
-    });
-  }
-  // Galaxy shows its own loading overlay (set below) instead of the shell's
-  // generic "Connecting" placeholder while initGalaxy probes the session + loads.
-  galaxyStore.connected.value = true;
-  galaxyStore.loading.value = true;
-
   inspectorStore.domain.value = domain;
   inspectorStore.token.value = token;
   inspectorApi.init(domain, token);
+  // The organization's name, for the Dataset Management and Audit Log connection lines,
+  // behind the same switch as the name in the Rossum header. Never awaited: the bars
+  // show the domain alone until (or unless) it resolves. Read through the Inspector's
+  // transport, which is initialised just above (Galaxy's carried it until 2026-12-30).
+  if (orgNameOn(stored.orgNameEnabled)) {
+    resolveOrgLabel(inspectorApi.get, (label) => {
+      connectedOrg.value = label;
+    });
+  }
   // annotationId is deliberately left unset: the Inspector opens to its
   // recent-annotations list rather than jumping back into the last one. (A
   // `pendingAnnotationId` deep-link consumer lived here until 2026-08-20 and was

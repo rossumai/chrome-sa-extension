@@ -54,7 +54,6 @@ describe('instrumented event names', () => {
       'sa_console_app_audit',
       'sa_console_app_builder',
       'sa_console_app_inspector',
-      'sa_console_app_galaxy',
       'sa_console_app_fabry',
       'sa_console_app_rdc',
       'sa_console_app_sftp',

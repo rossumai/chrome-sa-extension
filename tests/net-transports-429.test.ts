@@ -3,7 +3,6 @@
 // Spec 2026-10-13-api-call-reduction-design.md §4.1: one 429 shape from every transport.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as inspectorApi from '../src/inspector/api.js';
-import * as galaxyApi from '../src/galaxy/api.js';
 import { fetchJson, apiPatch } from '../src/popup/mdh-provenance.js';
 
 const throttled = (retryAfter: string | null) => ({
@@ -39,18 +38,6 @@ describe('a 429 from each transport', () => {
     inspectorApi.init('https://x.rossum.ai', 't');
     await expect(inspectorApi.safeListAll('/api/v1/hooks')).rejects.toMatchObject({
       status: 429,
-    });
-  });
-
-  it('galaxy get rejects with status 429 and retryAfter', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => throttled('4')),
-    );
-    galaxyApi.init('https://x.rossum.ai', 't');
-    await expect(galaxyApi.get('/api/v1/hooks/')).rejects.toMatchObject({
-      status: 429,
-      retryAfter: 4,
     });
   });
 
@@ -121,13 +108,5 @@ describe('429 message fallback', () => {
     await expect(inspectorApi.get('/api/v1/hooks')).rejects.toMatchObject({
       message: 'Slow down.',
     });
-  });
-  it('galaxy get falls back to data.message', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => messageOnly),
-    );
-    galaxyApi.init('https://x.rossum.ai', 't');
-    await expect(galaxyApi.get('/api/v1/hooks/')).rejects.toMatchObject({ message: 'Slow down.' });
   });
 });

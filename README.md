@@ -81,7 +81,6 @@ A full-page app with a rail of tools for the organization you opened it from:
   reviewer's edit would.
 - **Inspector.** Explains what happened to one annotation, and why, as a diagnosis report.
 - **Fabry.** A chat assistant over the Rossum Agent API. Chat is read-only.
-- **Galaxy.** The organization's workspaces, queues, hooks, engines and their links as a 3D graph.
 - **CIB deploy.** Deploys a release of the Coupa Integration Baseline into the organization. It
   reads the release from GitHub when you press Check or Deploy, checks the organization and the
   Coupa credentials first, and can resume an interrupted deploy. Like Builder's Save, a Deploy
@@ -94,8 +93,6 @@ A full-page app with a rail of tools for the organization you opened it from:
 ![Dataset Management: the Stages view shows the records after each pipeline stage](./assets/dataset-stages.png)
 
 ![Inspector: the diagnosis report for one annotation](./assets/inspector.png)
-
-![Galaxy: the organization as a 3D graph](./assets/galaxy.png)
 
 ## DevTools panel
 

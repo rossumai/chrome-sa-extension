@@ -23,7 +23,7 @@ import { saveSchema, localStage, mapValidateErrors, errorsByRow, type SaveResult
 import { engineKind, bindingErrors, engineFieldUsers, otherEngineQueues } from './engine.js';
 import { isRateLimited, errorText } from '../net/rateLimit.js';
 import { annotationIdFromInput } from '../rossum/annotationUrl.js';
-import { idFromUrl } from '../galaxy/graph.js';
+import { idFromUrl } from './ids.js';
 import { currentOrg } from '../rossum/orgName.js';
 import { annotationValues } from './values.js';
 import { annotationRows } from './links.js';

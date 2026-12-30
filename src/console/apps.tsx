@@ -60,24 +60,6 @@ const HAMMER_ICON = (
   </svg>
 );
 
-const GALAXY_ICON = (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  >
-    <circle cx="12" cy="12" r="2.2" />
-    <ellipse cx="12" cy="12" rx="10" ry="4.3" />
-    <ellipse cx="12" cy="12" rx="10" ry="4.3" transform="rotate(60 12 12)" />
-    <ellipse cx="12" cy="12" rx="10" ry="4.3" transform="rotate(120 12 12)" />
-  </svg>
-);
-
 const INSPECTOR_ICON = (
   <svg
     width="20"
@@ -233,13 +215,6 @@ export const APPS: readonly ConsoleApp[] = [
     title: 'Mr. Fabry',
     icon: FABRY_ICON,
     beta: true,
-  },
-  {
-    id: 'galaxy',
-    description: 'Org as a 3D graph',
-    label: 'Galaxy',
-    title: 'Org Galaxy',
-    icon: GALAXY_ICON,
   },
   // `gated` hides the row unless experimentalUnlocked is set; `exp` is the
   // badge that names that gate. The title spells the abbreviation out, since

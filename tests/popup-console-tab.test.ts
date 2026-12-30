@@ -57,17 +57,17 @@ describe('readConsoleTab', () => {
 
 describe('setConsoleApp', () => {
   it("dispatches the switch on that tab's window", () => {
-    expect(setConsoleApp(7, 'galaxy')).toBe(true);
+    expect(setConsoleApp(7, 'fabry')).toBe(true);
     const event = view.dispatchEvent.mock.calls[0][0];
     expect(event.type).toBe('sa-console-set-app');
-    expect(event.detail).toBe('galaxy');
+    expect(event.detail).toBe('fabry');
   });
 
   it('reports false without a view', () => {
-    expect(setConsoleApp(8, 'galaxy')).toBe(false);
+    expect(setConsoleApp(8, 'fabry')).toBe(false);
     getViews.mockImplementation(() => {
       throw new Error('no');
     });
-    expect(setConsoleApp(7, 'galaxy')).toBe(false);
+    expect(setConsoleApp(7, 'fabry')).toBe(false);
   });
 });

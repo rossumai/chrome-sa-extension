@@ -7,7 +7,6 @@ describe('console shell — inspector app', () => {
     expect(isValidApp('inspector')).toBe(true);
     expect(isValidApp('mdh')).toBe(true);
     expect(isValidApp('audit')).toBe(true);
-    expect(isValidApp('galaxy')).toBe(true);
     expect(isValidApp('nope')).toBe(false);
   });
 });

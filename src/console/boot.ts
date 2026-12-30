@@ -2,25 +2,15 @@
 // Pure helpers for the console shell boot. Kept side-effect-free so they can be
 // unit-tested without chrome / DOM / sessionStorage.
 
-/** The ten apps on the rail. Adding one touches this, apps.tsx and Console.tsx. */
+/** The nine apps on the rail. Adding one touches this, apps.tsx and Console.tsx. */
 export type AppId =
-  | 'mdh'
-  | 'audit'
-  | 'builder'
-  | 'galaxy'
-  | 'inspector'
-  | 'fabry'
-  | 'cib'
-  | 'academy'
-  | 'rdc'
-  | 'sftp';
+  'mdh' | 'audit' | 'builder' | 'inspector' | 'fabry' | 'cib' | 'academy' | 'rdc' | 'sftp';
 
 export function isValidApp(v: unknown): v is AppId {
   return (
     v === 'mdh' ||
     v === 'audit' ||
     v === 'builder' ||
-    v === 'galaxy' ||
     v === 'inspector' ||
     v === 'fabry' ||
     v === 'cib' ||

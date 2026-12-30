@@ -31,35 +31,35 @@ describe('Rail', () => {
     expect(activeApp.value).toBe('inspector');
   });
 
-  it('renders the Inspector as a normal (non-muted) rail item, positioned above Galaxy', () => {
+  it('renders the Inspector as a normal (non-muted) rail item, positioned above Fabry', () => {
     const root = mount();
     const items = [...root.querySelectorAll('.' + styles.item)];
     const idx = (title: any) => items.findIndex((b) => b.getAttribute('title') === title);
     const inspector = items[idx('Annotation Inspector')];
     expect(inspector.classList.contains(styles.muted)).toBe(false); // no dimming
     expect(items.some((b) => b.classList.contains(styles.muted))).toBe(false); // nothing is muted now
-    expect(idx('Annotation Inspector')).toBeLessThan(idx('Org Galaxy')); // above Galaxy
+    expect(idx('Annotation Inspector')).toBeLessThan(idx('Mr. Fabry')); // above Fabry
   });
 
-  // CIB sits right under Audit; Galaxy still comes before the Academy (visible once unlocked).
-  it('orders CIB right after Audit, and Galaxy before Academy when the gate is unlocked', () => {
+  // CIB sits right under Audit; Fabry still comes before the Academy (visible once unlocked).
+  it('orders CIB right after Audit, and Fabry before Academy when the gate is unlocked', () => {
     experimentalUnlocked.value = true;
     const items = [...mount().querySelectorAll('.' + styles.item)];
     const title = (b: any) => b.getAttribute('title');
     const idx = (t: any) => items.findIndex((b) => title(b) === t);
-    expect(idx('Mr. Fabry')).toBeLessThan(idx('Org Galaxy'));
     expect(idx('CIB deploy (Coupa Integration Baseline)')).toBe(idx('Audit Log Viewer') + 1);
-    expect(idx('Org Galaxy')).toBeLessThan(idx('Onboarding training — experimental'));
+    expect(idx('Mr. Fabry')).toBeLessThan(idx('Onboarding training — experimental'));
   });
 
-  it('renders the Galaxy app button and switches to it on click', () => {
-    const root = mount();
-    const btn = [...root.querySelectorAll('.' + styles.item)].find(
-      (b) => b.getAttribute('title') === 'Org Galaxy',
-    );
-    expect(btn).toBeTruthy();
-    (btn as HTMLElement).click();
-    expect(activeApp.value).toBe('galaxy');
+  // Galaxy was retired on 2026-12-30.
+  it('has no Galaxy item, locked or unlocked', () => {
+    for (const unlocked of [false, true]) {
+      experimentalUnlocked.value = unlocked;
+      const titles = [...mount().querySelectorAll('.' + styles.item)].map((b) =>
+        b.getAttribute('title'),
+      );
+      expect(titles).not.toContain('Org Galaxy');
+    }
   });
 
   it('marks the active app with its full name as the tooltip', () => {
@@ -76,14 +76,6 @@ describe('Rail', () => {
     const svg = btn!.querySelector('svg')!;
     expect(svg.classList.contains(markStyles.mark)).toBe(true); // it's the shared mark
     expect(svg.classList.contains(markStyles.animated)).toBe(false); // rail is static
-  });
-
-  it('Galaxy rail item has no beta badge', () => {
-    const root = mount();
-    const btn = [...root.querySelectorAll('.' + styles.item)].find(
-      (b) => b.getAttribute('title') === 'Org Galaxy',
-    );
-    expect(btn!.querySelector('.' + styles.beta)).toBeNull();
   });
 
   it('re-renders the active marker after activeApp changes', () => {
@@ -117,7 +109,7 @@ describe('Rail — academy (experimental) gate', () => {
   it('hides Academy while the gate is locked', () => {
     experimentalUnlocked.value = false;
     const root = mount();
-    expect(root.querySelectorAll('.' + styles.item).length).toBe(8); // the Academy and rdc are gated
+    expect(root.querySelectorAll('.' + styles.item).length).toBe(7); // the Academy and rdc are gated
     expect(
       [...root.querySelectorAll('.' + styles.item)].some(
         (b) => b.getAttribute('title') === ACADEMY_TITLE,

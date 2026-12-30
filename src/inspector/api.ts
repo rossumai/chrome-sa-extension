@@ -1,10 +1,11 @@
 // REST client for the Annotation Inspector. Read-only by default; the only
 // write is revalidate() (start -> content/validate -> cancel), gated behind an
-// explicit "Re-evaluate" user action. Mirrors src/galaxy/api.js.
+// explicit "Re-evaluate" user action. The Console also reads the organization's name
+// through get() (src/console/index.tsx).
 
 import { rateLimitError } from '../net/rateLimit.js';
 
-/** Same shape as galaxy/api's; the duplication is deliberate (see the header). */
+/** Same shape as the Builder's (src/builder/api.ts); the duplication is deliberate. */
 export type ApiError = Error & { status: number; featureUnavailable?: boolean };
 
 type RequestOpts = { signal?: AbortSignal | null };

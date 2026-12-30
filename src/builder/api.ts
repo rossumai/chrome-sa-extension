@@ -1,5 +1,5 @@
 // src/builder/api.ts
-// REST client for the Builder. Same error behaviour as src/galaxy/api.ts (Bearer auth,
+// REST client for the Builder. Same error behaviour as src/inspector/api.ts (Bearer auth,
 // 30s timeout, 401 -> session expired, 403 -> featureUnavailable, 429 -> rateLimitError).
 // Its writes: schema validate (a dry run) and PATCH; creating workspaces, queues, schemas and
 // rules; deleting queues and schemas; rule, hook settings and engine field PATCHes (engine
