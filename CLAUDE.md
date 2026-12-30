@@ -599,8 +599,45 @@ opened, because its form, log and a deploy in flight live in component state.
   leaves a smaller tree. `_deletable` refuses an empty, absolute or `.`/`..` path, and the root
   must be a real folder by `lstat`. A link READDIR reports is not walked, and `rmtree` also
   `lstat`s each subfolder before entering it, so a server whose READDIR reports a link's target
-  only gets the link removed. Specs:
-  `2026-12-29-sftp-search-and-folders-design.md`, a delta on `2026-11-20-sftp-console-app-design.md`.
+  only gets the link removed.
+  **Folder sizes on request** (owner, 2026-12-30), in place of the overview card and its
+  whole-server count, which made browsing slow on a large server. Between the arrivals strip and
+  the file list is ONE line, 24 px in every state: on the left `<n> folders · <n> files ·
+  <size> in this folder`, from the open folder's listing (direct entries; title: not its
+  subfolders); on the
+  right the folder sizes' state and its one button — `Measure folder sizes`; while measuring a
+  spinner, "Measuring folder sizes…" until the first answer, then "· ≥ <size> so far", and Stop;
+  `Folders: <size> · measured <age> ago` (plus "· changed since") and Measure again; or `Folder
+  sizes stopped|failed · ≥ <size>`, the error as `title`, and Continue. The size is the sum over
+  the open folder's subfolders. The table is Name, Size, Modified and actions; a folder row's Size
+  is its RECURSIVE size and a share bar once measured, a spinner and muted "≥ n" while read,
+  "waiting" before it is reached, muted "≥ n" when its measure stopped or failed, else a
+  `Measure` link, always shown. Size sorts folders by measured size, an unmeasured one as 0.
+  **Nothing runs without a click**: Measure folder sizes surveys the open folder, a row's
+  Measure that folder. The helper's `survey` op (beside `count`, which Delete folder keeps) reads
+  breadth first to `BUDGET_S` and returns one row per folder read about its DIRECT files,
+  `{path, files, bytes}`, plus `unreached`, `unreached_total` and `skipped` (PATHS, unlike
+  `find` and `count`); rows, `unreached` and `skipped` together stop at about 4 MB of JSON, the
+  rest going to `unreached`. The Console continues from `unreached` call by call until none is
+  left, Stop (the call in flight finishes and its answer is kept) or an error; a call that reads
+  nothing and leaves the same folders ends it with an error. `survey.ts` (pure) merges answers
+  and `rollupChildren` sums each folder's subtree. **One survey call at a time across the
+  Browser, and only while no user call is in flight** (`turn`, re-checked after the shared
+  stale-helper PATCH): a user call never waits for one, so a server sees at most one survey
+  session beside the user's. Surveys stay outside `busy`: no busy card, no "Refreshing…". Kept
+  surveys are one per root in component memory for the visit (`Map<root, Survey>`); a row's
+  numbers come from the deepest kept survey covering it, so a measured folder opened again shows
+  its sizes at once, and starting a survey drops the kept ones strictly inside its root. The line
+  speaks for every survey covering the open folder or one of its subfolders, a row's own
+  included: Stop stops all of them and Continue resumes them from their frontiers. A change made
+  through the app marks covering surveys "changed since"; nothing is remeasured by itself. On a
+  server allowing one session per user a user call may fail meanwhile; while a measure still runs,
+  its error then says sizes are being measured and the banner adds Stop measuring. Leaving the
+  server drops everything, and nothing is saved. Sizes use B, KB, MB, GB and TB
+  (`formatSize`). Specs: `2026-12-30-sftp-folder-sizes-design.md` (mockup beside it), a delta on
+  `2026-12-29-sftp-search-and-folders-design.md`, a delta on `2026-11-20-sftp-console-app-design.md`;
+  it replaces `2026-12-30-sftp-folder-overview-design.md` and
+  `2026-12-30-sftp-overview-auto-count-design.md`, neither of which reached a release.
 
 **Help window** (`src/help/`) — A movable, resizable floating window showing in-app help for pages
 that opt in. The window itself (`HelpWindow`) is a shared component; help content is per-app.
@@ -796,7 +833,8 @@ Enforced by tests, not by convention. Do not weaken them.
 - The Builder persists only `builderPanelWide`; the schema it keeps for Undo after a delete is
   a signal, never storage.
 - Galaxy, CIB deploy, rdc and SFTP persist nothing on the device (CIB keeps its credentials in component
-  state only; its checkpoint lives in the org; rdc's sync state lives in each org; SFTP's servers are hooks in the org). SFTP keeps only
+  state only; its checkpoint lives in the org; rdc's sync state lives in each org; SFTP's servers are hooks in the org, and its
+  folder sizes live in memory for the visit). SFTP keeps only
   `sftpLocation` (the open server's hook id and folder) in the tab's `sessionStorage`, so a
   refresh reopens that folder; never `chrome.storage.local`, since a path is customer data. Chat content, and Architect deliverable text, versions and
   transcripts, never touch storage — they live in the org's own Data Storage collection.
@@ -1054,8 +1092,10 @@ older ones as history. Currently authoritative per area:
 - **Release automation** — `2026-06-12-chrome-web-store-auto-release-design.md`
 - **API calls and 429s** — `2026-10-13-api-call-reduction-design.md` (the Inspector request
   scope, Galaxy's abort on 429, the popup's background checks)
-- **SFTP** — `2026-12-29-sftp-search-and-folders-design.md` (search below a folder, New folder,
-  Delete folder), a delta on `2026-12-28-sftp-address-split-design.md` (a pasted
+- **SFTP** — `2026-12-30-sftp-folder-sizes-design.md` (the folder line and recursive folder sizes
+  measured on request; it replaces `2026-12-30-sftp-overview-auto-count-design.md` and
+  `2026-12-30-sftp-folder-overview-design.md`, which never reached a release), a delta on `2026-12-29-sftp-search-and-folders-design.md` (search
+  below a folder, New folder, Delete folder), a delta on `2026-12-28-sftp-address-split-design.md` (a pasted
   `sftp://user@host:port` split into the form's fields), itself a delta on
   `2026-11-20-sftp-console-app-design.md`
 - **In-app help** — `2026-11-03-app-help-drawer-design.md` (the floating help window: its last section, "Delta, 2026-11-03", replaces the drawer)

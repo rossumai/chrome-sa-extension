@@ -124,10 +124,14 @@ export type Op =
   | { op: 'find'; paths: string[]; query: string }
   | { op: 'mkdir'; path: string }
   | { op: 'count'; path: string }
+  | { op: 'survey'; paths: string[] }
   | { op: 'rmtree'; path: string };
 
 /** A `find` hit; `path` is relative to the sign-in folder. */
 export type Match = Entry & { path: string };
+
+/** One folder's own files from `survey`: how many and their bytes (its subfolders are rows of their own). */
+export type SurveyRow = { path: string; files: number; bytes: number };
 
 /** One of a counted folder's first direct entries, with its file count and size. */
 export type CountTop = { name: string; dir: boolean; files: number; size: number };
@@ -149,7 +153,10 @@ export type OpResult = {
   folders?: number;
   names?: number;
   truncated?: boolean;
-  skipped?: number;
+  /** `find`: how many folders could not be read; `survey`: their paths. */
+  skipped?: number | string[];
+  /** With `survey`: one row per folder read; `unreached` and `unreached_total` as for `find`. */
+  rows?: SurveyRow[];
   /** With `count`: totals (a lower bound unless `complete`) and the folder's first entries. */
   files?: number;
   bytes?: number;

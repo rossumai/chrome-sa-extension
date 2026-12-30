@@ -64,7 +64,7 @@ const TITLES = {
   cib: 'CIB deploy — Rossum SA',
   academy: 'Onboarding training — Rossum SA',
   rdc: 'rdc (experimental) — Rossum SA',
-  sftp: 'SFTP (experimental) — Rossum SA',
+  sftp: 'SFTP — Rossum SA',
 };
 
 // Opt-in usage counting: which apps get opened at all. No ids, no org, no

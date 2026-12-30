@@ -109,6 +109,15 @@ describe('format', () => {
     expect(formatSize(512)).toBe('512 B');
     expect(formatSize(182344)).toBe('178.1 KB');
     expect(formatSize(8 * 1024 * 1024)).toBe('8.0 MB');
+    expect(formatSize(1023)).toBe('1023 B');
+    expect(formatSize(1024 ** 3)).toBe('1.0 GB');
+    expect(formatSize(480340.6 * 1024 * 1024)).toBe('469.1 GB');
+    expect(formatSize(2.5 * 1024 ** 4)).toBe('2.5 TB');
+    // The unit follows the rounded value, so nothing reads 1024.0 of a smaller unit.
+    expect(formatSize(1048575)).toBe('1.0 MB');
+    expect(formatSize(1024 * 1024 - 40)).toBe('1.0 MB');
+    expect(formatSize(1024 * 1024 - 60)).toBe('1023.9 KB');
+    expect(formatSize(1024 ** 3 - 1)).toBe('1.0 GB');
     expect(formatWhen(at(0, 9), NOW)).toBe('Today 09:30');
     expect(formatWhen(at(1, 9), NOW)).toBe('Yesterday 09:30');
     expect(formatWhen(at(2, 9), NOW)).toBe('17 Nov 09:30');
@@ -164,6 +173,35 @@ describe('the file order', () => {
       'c.csv',
       'a.csv',
     ]);
+  });
+
+  describe('with measured sizes', () => {
+    const measured: Record<string, number> = { zeta: 50, alpha: 10, mid: 0 };
+    const withMid = [...entries, dir('mid', 1), dir('unknown', 2)];
+    const totals = (name: string) => measured[name] ?? null;
+    const order = (sort: Parameters<typeof orderEntries>[1]) =>
+      orderEntries(withMid, sort, totals).map((e) => e.name);
+
+    it('orders folders by measured size, an unmeasured one as 0, files by size after them', () => {
+      expect(order({ key: 'size', desc: true })).toEqual([
+        'zeta',
+        'alpha',
+        'mid',
+        'unknown',
+        'a.csv',
+        'b.csv',
+        'c.csv',
+      ]);
+      expect(order({ key: 'size', desc: false })).toEqual([
+        'mid',
+        'unknown',
+        'alpha',
+        'zeta',
+        'b.csv',
+        'c.csv',
+        'a.csv',
+      ]);
+    });
   });
 
   it('sorts names A to Z, and sizes and times biggest and newest first, on a first click', () => {

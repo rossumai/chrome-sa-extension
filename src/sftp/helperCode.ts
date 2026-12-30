@@ -13,8 +13,8 @@
 // A Lambda answer and request are capped near 6 MB and base64 adds a third, so file contents
 // move in parts of at most CHUNK_BYTES (`download` and `upload` take an `offset`); the Console
 // joins them (transfer.ts). A listing with `depth: 1` also lists the folder's subfolders, so the
-// Console can open them without another call. `find`, `count` and `rmtree` walk a tree, and
-// `mkdir` creates a folder; the three walks work to BUDGET_S (20 s, under Rossum's 30) and answer
+// Console can open them without another call. `find`, `count`, `survey` and `rmtree` walk a tree,
+// and `mkdir` creates a folder; the four walks work to BUDGET_S (20 s, under Rossum's 30) and answer
 // with what is left, so the Console continues in a new call.
 //
 // A change to this string makes every saved helper stale; the app patches a stale hook's code
@@ -23,6 +23,7 @@ export const HELPER_CODE = String.raw`# SFTP helper for the Rossum SA extension'
 import base64
 import hashlib
 import io
+import json
 import socket
 import stat
 import time
@@ -44,6 +45,9 @@ MAX_UNREACHED = 2000
 # Folders of one level read per _listdir_many call; the deadline is also checked between calls.
 WALK_BATCH = 256
 TOP_ENTRIES = 5
+# survey answers a row per folder; its rows, unreached and skipped paths together stay near 4 MB
+# of JSON (Lambda caps near 6 MB).
+SURVEY_ANSWER_BYTES = 4_000_000
 
 
 class Unreachable(Exception):
@@ -201,9 +205,10 @@ def _part(name):
 # Reads folders breadth first, a level at a time in batches of WALK_BATCH folders per
 # _listdir_many call, and checks the deadline between batches and between replies. A folder
 # whose listing did not finish in time is not read. visit(folder, level, attrs) sees each folder
-# read and returns True to stop. Returns the folders not read and how many could not be read.
+# read and returns True to stop. Returns the folders not read and how many could not be read;
+# with skipped_paths (a list), the folders that could not be read are appended to it.
 # A symbolic link is never a folder here: READDIR attributes describe the link itself.
-def _walk(sftp, roots, deadline, visit):
+def _walk(sftp, roots, deadline, visit, skipped_paths=None):
     level, skipped = 0, 0
     while roots:
         nxt = []
@@ -218,6 +223,8 @@ def _walk(sftp, roots, deadline, visit):
                     continue
                 if isinstance(attrs, Exception):
                     skipped += 1
+                    if skipped_paths is not None:
+                        skipped_paths.append(folder)
                     continue
                 stop = visit(folder, level, attrs)
                 nxt += [_join(folder, a.filename) for a in attrs if stat.S_ISDIR(a.st_mode or 0)]
@@ -301,6 +308,53 @@ def _count(sftp, path, deadline):
     return {**totals, "complete": not left and not skipped, "top": ordered}
 
 
+# One row per folder read: the number and bytes of that folder's own files (not its subfolders').
+# The answer's rows, unreached and skipped paths are counted as JSON against one
+# SURVEY_ANSWER_BYTES: a folder not yet read counts as its path, a folder read as its row and its
+# subfolders' paths. A folder whose row would pass the budget is left unreached, unless it is the
+# first, so every call reads at least one folder.
+def _size(value):
+    return len(json.dumps(value)) + 2
+
+
+def _survey(sftp, paths, deadline):
+    rows, skipped = [], []
+    state = {"bytes": sum(_size(p) for p in paths), "back": None, "children": 0}
+
+    def visit(folder, level, attrs):
+        row = {"path": folder, "files": 0, "bytes": 0}
+        children = 0
+        for a in attrs:
+            if stat.S_ISDIR(a.st_mode or 0):
+                children += _size(_join(folder, a.filename))
+                continue
+            if _part(a.filename):
+                continue
+            row["files"] += 1
+            row["bytes"] += a.st_size or 0
+        grown = state["bytes"] - _size(folder) + _size(row) + children
+        if rows and grown > SURVEY_ANSWER_BYTES:
+            state["back"] = folder
+            state["children"] = sum(1 for a in attrs if stat.S_ISDIR(a.st_mode or 0))
+            return True
+        rows.append(row)
+        state["bytes"] = grown
+        return grown > SURVEY_ANSWER_BYTES
+
+    left, _ = _walk(sftp, list(paths), deadline, visit, skipped)
+    if state["back"] is not None:
+        # _walk queued the folder's subfolders last; the folder itself is read next time.
+        left = [state["back"]] + left[:len(left) - state["children"]]
+    room = SURVEY_ANSWER_BYTES - sum(_size(r) for r in rows) - sum(_size(p) for p in skipped)
+    kept = []
+    for p in left:
+        room -= _size(p)
+        if room < 0:
+            break
+        kept.append(p)
+    return {"rows": rows, "unreached": kept, "unreached_total": len(left), "skipped": skipped}
+
+
 # Depth first and deleting as it goes, so a re-run after the budget only reads what is left.
 # deleted counts the chosen folder too. A child READDIR calls a folder is lstat-ed before it is
 # entered, so a server whose READDIR reports a link's target never leads the delete into it.
@@ -375,6 +429,8 @@ def _run(sftp, op, deadline):
         return {}
     if kind == "find":
         return _find(sftp, op.get("paths") or ["."], str(op.get("query") or ""), deadline)
+    if kind == "survey":
+        return _survey(sftp, op.get("paths") or ["."], deadline)
     if kind == "mkdir":
         sftp.mkdir(path)
         return {}

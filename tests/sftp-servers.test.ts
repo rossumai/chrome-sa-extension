@@ -137,6 +137,12 @@ describe('the helper code', () => {
     expect(HELPER_CODE).toContain('CONNECT_TIMEOUT = 10');
     expect(HELPER_CODE).toContain('CONNECT_TIMEOUT / len(addresses)');
   });
+
+  it('has a survey op that walks to the budget and lists skipped paths', () => {
+    expect(HELPER_CODE).toContain('def _survey(sftp, paths, deadline):');
+    expect(HELPER_CODE).toContain('if kind == "survey":');
+    expect(HELPER_CODE).toMatch(/def _walk\(sftp, roots, deadline, visit, skipped_paths=None\):/);
+  });
 });
 
 describe('parseAddress', () => {

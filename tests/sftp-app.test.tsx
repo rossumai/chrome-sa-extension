@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { h, render } from 'preact';
 import { useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
@@ -10,6 +10,8 @@ import Modal from '../src/ui/Modal.jsx';
 import { createBody, serverFromHook, type Server } from '../src/sftp/servers.js';
 import type { Invocation } from '../src/sftp/api.js';
 import { bytesToBase64 } from '../src/sftp/preview.js';
+import type { SurveyRow } from '../src/sftp/api.js';
+import browserStyles from '../src/sftp/components/Browser.module.css';
 
 const NOW = new Date(2026, 10, 19, 15, 0);
 const ts = (daysAgo: number) => new Date(2026, 10, 19 - daysAgo, 9, 30).getTime() / 1000;
@@ -40,7 +42,12 @@ async function mount(node: any) {
   await act(async () => {});
   return root;
 }
+// No test reaches the network: a stray `fetch` never answers.
+beforeEach(() => {
+  vi.stubGlobal('fetch', () => new Promise(() => {}));
+});
 afterEach(() => {
+  vi.unstubAllGlobals();
   sessionStorage.clear();
   if (root) render(null, root);
   root?.remove();
@@ -585,6 +592,8 @@ describe('browsing a server', () => {
       );
     }
     const el = await mount(<Host />);
+    // The helper update and the call it waits for take a few more turns than a mount.
+    await act(async () => {});
     await act(async () => button(el, 'Trust the new key').click());
     for (let i = 0; i < 3; i++) await act(async () => {});
     expect(pinned).toBe('ssh-ed25519 SHA256:new');
@@ -1374,5 +1383,457 @@ describe('deleting a folder', () => {
     await act(async () => {});
     expect([...el.querySelectorAll('th')].some((t) => t.textContent === 'Folder')).toBe(true);
     expect(el.querySelector('[aria-label="Delete folder archive"]')).toBeNull();
+  });
+});
+
+describe('measuring folder sizes', () => {
+  const K = 'ssh-ed25519 SHA256:k';
+  const KB = 1024;
+  const lists: Record<string, any[]> = {
+    '.': [
+      { name: 'a', size: 0, mtime: ts(0), dir: true },
+      { name: 'c', size: 0, mtime: ts(0), dir: true },
+      { name: 'x.csv', size: KB, mtime: ts(1), dir: false },
+      { name: 'y.csv', size: 2 * KB, mtime: ts(1), dir: false },
+    ],
+    a: [{ name: 'b', size: 0, mtime: ts(0), dir: true }],
+    c: [],
+  };
+  const listing = (path: string): any => ({
+    ok: true,
+    entries: lists[path] ?? [],
+    children: path === '.' ? { a: lists.a, c: lists.c } : {},
+  });
+  const row = (path: string, files: number, bytes: number): SurveyRow => ({ path, files, bytes });
+  // Survey calls wait for `answer`; every other op answers at once, a list with `lists`. While
+  // `hold` is set, a list waits for `free`. `most` is the most survey calls ever in flight at once.
+  function fake(opts: { failList?: string; failWith?: Error } = {}) {
+    const waiting: ((r: any) => void)[] = [];
+    const state = { active: 0, most: 0, hold: false };
+    let freeList: (() => void)[] = [];
+    const invoke = vi.fn(async (_s: Server, ops: any[]): Promise<Invocation> => {
+      if (ops[0].op === 'survey') {
+        state.active++;
+        state.most = Math.max(state.most, state.active);
+        return new Promise<Invocation>((res) =>
+          waiting.push((r) => {
+            state.active--;
+            res({ hostKey: K, results: [r] });
+          }),
+        );
+      }
+      if (ops.some((o) => o.op === 'list' && o.path === opts.failList))
+        throw opts.failWith ?? new Error('Too many sessions.');
+      if (state.hold) await new Promise<void>((r) => freeList.push(r));
+      return {
+        hostKey: K,
+        results: ops.map((o) => (o.op === 'list' ? listing(o.path) : { ok: true })),
+      };
+    });
+    const answer = async (i: number, r: any) => {
+      await act(async () => waiting[i]({ ok: true, unreached: [], skipped: [], ...r }));
+      await settle();
+    };
+    const free = async () => {
+      state.hold = false;
+      const f = freeList;
+      freeList = [];
+      await act(async () => f.forEach((x) => x()));
+      await settle();
+    };
+    return { invoke, answer, state, free };
+  }
+  const settle = async () => {
+    for (let n = 0; n < 12; n++)
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+  };
+  const surveys = (invoke: any) =>
+    invoke.mock.calls
+      .filter(([, ops]: any) => ops[0].op === 'survey')
+      .map(([, ops]: any) => ops[0]);
+  const lists_ = (invoke: any) =>
+    invoke.mock.calls.filter(([, ops]: any) => ops[0].op === 'list').map(([, ops]: any) => ops[0]);
+  const browse = async (invoke: any, o: { s?: Server; pinServer?: any } = {}) => {
+    const el = await mount(
+      <Browser
+        server={o.s ?? server(7, { host_key: K })}
+        onServer={() => {}}
+        invoke={invoke}
+        pinServer={o.pinServer}
+        now={() => NOW}
+      />,
+    );
+    await settle();
+    return el;
+  };
+  const line = (el: HTMLElement) => el.querySelector('.' + browserStyles.folderLine)!;
+  const tr = (el: HTMLElement, name: string) =>
+    [...el.querySelectorAll('tbody tr')].find(
+      (r) => r.querySelector('td span span:nth-child(2)')?.textContent === name,
+    ) as HTMLTableRowElement;
+  // The Size cell is the second.
+  const sizeOf = (el: HTMLElement, name: string) => tr(el, name).children[1].textContent;
+  const click = async (b: HTMLElement) => {
+    await act(async () => b.click());
+    await settle();
+  };
+  const measureRow = (el: HTMLElement, name: string) =>
+    [...tr(el, name).querySelectorAll('button')].find((b) => b.textContent === 'Measure')!;
+
+  it('measures nothing on opening, and says what lies directly in the folder', async () => {
+    const { invoke } = fake();
+    const el = await browse(invoke);
+    expect(surveys(invoke)).toHaveLength(0);
+    const own = line(el).querySelector('[title]')!;
+    expect(own.textContent).toBe('2 folders · 2 files · 3.0 KB in this folder');
+    expect(own.getAttribute('title')).toBe('Directly in this folder, not in its subfolders');
+    expect(button(el, 'Measure folder sizes')).toBeTruthy();
+    expect(measureRow(el, 'a')).toBeTruthy();
+    expect(measureRow(el, 'c')).toBeTruthy();
+  });
+
+  it('has the columns Name, Size, Modified and the actions, and no Files or Oldest file', async () => {
+    const { invoke } = fake();
+    const el = await browse(invoke);
+    const heads = [...el.querySelectorAll('thead th')].map((th) => th.textContent);
+    expect(heads).toEqual(['Name', 'Size', 'Modified\u25be', 'Actions']);
+    expect(el.querySelectorAll('colgroup col')).toHaveLength(4);
+  });
+
+  it('measures the open folder on a click, call by call, and shows each folder’s size', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(button(el, 'Measure folder sizes'));
+    expect(surveys(invoke)).toEqual([{ op: 'survey', paths: ['.'] }]);
+    expect(line(el).textContent).toContain('Measuring folder sizes…');
+    expect(line(el).textContent).not.toContain('so far');
+    expect(button(el, 'Stop')).toBeTruthy();
+    expect(sizeOf(el, 'a')).toBe('waiting');
+    expect(el.querySelector('[aria-live="polite"]')).toBe(null);
+
+    await answer(0, {
+      rows: [row('.', 2, 3 * KB), row('a', 1, KB), row('c', 1, 2 * KB)],
+      unreached: ['a/b'],
+    });
+    expect(surveys(invoke)[1].paths).toEqual(['a/b']);
+    expect(sizeOf(el, 'a')).toBe('\u2265\u00a01.0 KB');
+    expect(tr(el, 'a').querySelector('.' + browserStyles.spinner)).toBeTruthy();
+    expect(sizeOf(el, 'c')).toBe('2.0 KB');
+    expect(line(el).textContent).toContain('Measuring folder sizes · \u2265\u00a03.0 KB so far');
+
+    await answer(1, { rows: [row('a/b', 1, 4 * KB)] });
+    expect(surveys(invoke)).toHaveLength(2);
+    expect(sizeOf(el, 'a')).toBe('5.0 KB');
+    expect(line(el).textContent).toContain('Folders: 7.0 KB · measured less than a minute ago');
+    expect(button(el, 'Measure again')).toBeTruthy();
+    expect(tr(el, 'a').querySelector('.' + browserStyles.share)).toBeTruthy();
+  });
+
+  it('measures one folder from its row, and fills only that row', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(measureRow(el, 'a'));
+    expect(surveys(invoke).map((x: any) => x.paths)).toEqual([['a']]);
+    expect(sizeOf(el, 'a')).toBe('waiting');
+    await answer(0, { rows: [row('a', 1, KB), row('a/b', 1, KB)] });
+    expect(sizeOf(el, 'a')).toBe('2.0 KB');
+    expect(measureRow(el, 'c')).toBeTruthy();
+    expect(button(el, 'Measure folder sizes')).toBeTruthy();
+  });
+
+  it('sorts folders by measured size, an unmeasured one as 0', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(measureRow(el, 'a'));
+    await answer(0, { rows: [row('a', 1, KB)] });
+    const th = [...el.querySelectorAll('th')].find((t) => t.textContent?.includes('Size'))!;
+    await click(th.querySelector('button')!);
+    const names = () =>
+      [...el.querySelectorAll('tbody tr')].map(
+        (r) => r.querySelector('td span span:nth-child(2)')!.textContent,
+      );
+    expect(names().slice(0, 2)).toEqual(['a', 'c']);
+    await click(th.querySelector('button')!);
+    expect(names().slice(0, 2)).toEqual(['c', 'a']);
+  });
+
+  it('starts no survey call while a call of the user’s is in flight', async () => {
+    const { invoke, state, free } = fake();
+    const el = await browse(invoke);
+    state.hold = true;
+    await click(button(el, 'Refresh'));
+    await click(button(el, 'Measure folder sizes'));
+    expect(surveys(invoke)).toHaveLength(0);
+    await free();
+    expect(surveys(invoke)).toHaveLength(1);
+  });
+
+  it('runs the measures of two rows one call after the other', async () => {
+    const { invoke, answer, state } = fake();
+    const el = await browse(invoke);
+    await click(measureRow(el, 'a'));
+    await click(measureRow(el, 'c'));
+    expect(surveys(invoke).map((x: any) => x.paths)).toEqual([['a']]);
+    expect(sizeOf(el, 'c')).toBe('waiting');
+    await answer(0, { rows: [row('a', 1, KB)] });
+    expect(surveys(invoke).map((x: any) => x.paths)).toEqual([['a'], ['c']]);
+    await answer(1, { rows: [row('c', 1, 2 * KB)] });
+    expect(state.most).toBe(1);
+    expect(sizeOf(el, 'a')).toBe('1.0 KB');
+    expect(sizeOf(el, 'c')).toBe('2.0 KB');
+    expect(line(el).textContent).toContain('Folders: 3.0 KB · measured');
+  });
+
+  it('keeps measuring in another folder, shows its sizes, and never delays its listing', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(button(el, 'Measure folder sizes'));
+    await answer(0, {
+      rows: [row('.', 2, 3 * KB), row('a', 1, KB), row('c', 0, 0)],
+      unreached: ['a/b'],
+    });
+    expect(surveys(invoke)).toHaveLength(2);
+    const before = lists_(invoke).length;
+    await click(tr(el, 'a'));
+    expect(lists_(invoke).length).toBe(before + 1);
+    expect(lists_(invoke).at(-1)).toEqual({ op: 'list', path: 'a', depth: 1 });
+    expect(sizeOf(el, 'b')).toBe('waiting');
+    expect(line(el).textContent).toContain('Measuring folder sizes');
+    await answer(1, { rows: [row('a/b', 1, 4 * KB)] });
+    expect(sizeOf(el, 'b')).toBe('4.0 KB');
+    expect(line(el).textContent).toContain('Folders: 4.0 KB · measured');
+  });
+
+  it('replaces a row’s measure with the parent’s', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(measureRow(el, 'a'));
+    await answer(0, { rows: [row('a', 1, 900 * KB)] });
+    expect(sizeOf(el, 'a')).toBe('900.0 KB');
+    // Only `a` is measured, so the parent can still be measured.
+    await click(button(el, 'Measure folder sizes'));
+    expect(surveys(invoke).map((x: any) => x.paths)).toEqual([['a'], ['.']]);
+    expect(sizeOf(el, 'a')).toBe('waiting');
+    await answer(1, { rows: [row('.', 0, 0), row('a', 1, KB), row('a/b', 1, KB), row('c', 0, 0)] });
+    expect(surveys(invoke)).toHaveLength(2);
+    expect(sizeOf(el, 'a')).toBe('2.0 KB');
+    expect(line(el).textContent).toContain('Folders: 2.0 KB · measured');
+  });
+
+  it('says sizes changed after an upload, and measures nothing again', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(button(el, 'Measure folder sizes'));
+    await answer(0, { rows: [row('.', 2, 3 * KB), row('a', 1, KB), row('c', 0, 0)] });
+    expect(line(el).textContent).not.toContain('changed since');
+    const input = el.querySelector('input[type="file"]') as HTMLInputElement;
+    const f = new File(['hi'], 'z.csv');
+    Object.defineProperty(f, 'arrayBuffer', {
+      value: async () => new TextEncoder().encode('hi').buffer,
+    });
+    Object.defineProperty(input, 'files', { value: [f], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event('change'));
+    });
+    await settle();
+    expect(invoke.mock.calls.at(-1)![1][0].op).toBe('upload');
+    expect(line(el).textContent).toContain('measured less than a minute ago · changed since');
+    expect(surveys(invoke)).toHaveLength(1);
+  });
+
+  it('keeps the answer in flight on Stop, and Continue resumes from what is left', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(button(el, 'Measure folder sizes'));
+    await answer(0, { rows: [row('.', 2, 3 * KB), row('a', 1, KB)], unreached: ['c'] });
+    await click(button(el, 'Stop'));
+    expect(line(el).textContent).toContain('Folder sizes stopped');
+    await answer(1, { rows: [row('c', 1, 2 * KB)], unreached: ['c/d'] });
+    expect(surveys(invoke)).toHaveLength(2);
+    expect(line(el).textContent).toContain('Folder sizes stopped · \u2265\u00a03.0 KB');
+    await click(button(el, 'Continue'));
+    expect(surveys(invoke)[2].paths).toEqual(['c/d']);
+    await answer(2, { rows: [row('c/d', 1, 4 * KB)] });
+    expect(line(el).textContent).toContain('Folders: 7.0 KB · measured');
+  });
+
+  it('waits for the call in flight when Continue follows Stop', async () => {
+    const { invoke, answer, state } = fake();
+    const el = await browse(invoke);
+    await click(button(el, 'Measure folder sizes'));
+    await answer(0, { rows: [row('.', 2, 3 * KB), row('a', 1, KB)], unreached: ['c'] });
+    await click(button(el, 'Stop'));
+    await click(button(el, 'Continue'));
+    expect(surveys(invoke)).toHaveLength(2);
+    expect(button(el, 'Stop')).toBeTruthy();
+    await answer(1, { rows: [row('c', 1, 2 * KB)], unreached: ['c/d'] });
+    expect(surveys(invoke)[2].paths).toEqual(['c/d']);
+    await answer(2, { rows: [row('c/d', 1, 4 * KB)] });
+    expect(surveys(invoke)).toHaveLength(3);
+    expect(state.most).toBe(1);
+    expect(line(el).textContent).toContain('Folders: 7.0 KB');
+  });
+
+  it('ends a measure on a folder that cannot be read within one call', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(button(el, 'Measure folder sizes'));
+    await answer(0, { rows: [row('.', 2, 3 * KB), row('a', 1, KB)], unreached: ['c'] });
+    await answer(1, { rows: [], unreached: ['c'], unreached_total: 1 });
+    expect(surveys(invoke)).toHaveLength(2);
+    const state = line(el).querySelector('[title*="Could not read"]')!;
+    expect(state.getAttribute('title')).toBe(
+      'Could not read c within the 30 s Rossum allows for one call.',
+    );
+    expect(state.textContent).toContain('Folder sizes failed');
+    expect(button(el, 'Continue')).toBeTruthy();
+  });
+
+  it('fails a measure whose folder cannot be listed', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(measureRow(el, 'a'));
+    await answer(0, { rows: [], skipped: ['a'] });
+    expect(surveys(invoke)).toHaveLength(1);
+    expect(sizeOf(el, 'a')).toBe('\u2265\u00a00 B');
+    const failed = line(el).querySelector('[title]:not([title^="Directly"])')!;
+    expect(failed.getAttribute('title')).toBe('The folder could not be listed.');
+    expect(failed.textContent).toContain('Folder sizes failed');
+    await click(button(el, 'Continue'));
+    expect(surveys(invoke).map((x: any) => x.paths)).toEqual([['a'], ['a']]);
+  });
+
+  it('stops a row measure from the folder line, and Continue resumes it', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(measureRow(el, 'a'));
+    expect(line(el).textContent).toContain('Measuring folder sizes…');
+    await answer(0, { rows: [row('a', 1, KB)], unreached: ['a/b'] });
+    expect(line(el).textContent).toContain('Measuring folder sizes · \u2265\u00a01.0 KB so far');
+    await click(button(el, 'Stop'));
+    await answer(1, { rows: [row('a/b', 1, KB)], unreached: ['a/b/d'] });
+    expect(surveys(invoke)).toHaveLength(2);
+    expect(line(el).textContent).toContain('Folder sizes stopped · \u2265\u00a02.0 KB');
+    expect(sizeOf(el, 'a')).toBe('\u2265\u00a02.0 KB');
+    expect(tr(el, 'a').querySelector('.' + browserStyles.spinner)).toBe(null);
+    await click(button(el, 'Continue'));
+    expect(surveys(invoke)[2].paths).toEqual(['a/b/d']);
+    await answer(2, { rows: [row('a/b/d', 1, KB)] });
+    expect(sizeOf(el, 'a')).toBe('3.0 KB');
+    expect(button(el, 'Measure folder sizes')).toBeTruthy();
+  });
+
+  it('lets a user call that starts during the helper update go before the survey call', async () => {
+    const stale = serverFromHook({
+      ...server(7).raw,
+      settings: { ...server(7).raw.settings, host_key: K },
+      config: { runtime: 'python3.12', code: '# old' },
+    })!;
+    // The parent keeps passing the stale server, so every call that finds none in progress
+    // updates it: the opening listing at once, the survey's while the user's Refresh waits on it.
+    let patched!: (s: Server) => void;
+    const pinServer = vi
+      .fn(async (_s: Server, _key: string | null) => stale)
+      .mockResolvedValueOnce(stale)
+      .mockImplementationOnce(() => new Promise<Server>((r) => (patched = r)));
+    const { invoke, state, free } = fake();
+    const el = await browse(invoke, { s: stale, pinServer });
+    await click(measureRow(el, 'a'));
+    expect(pinServer).toHaveBeenCalledTimes(2);
+    state.hold = true;
+    await click(button(el, 'Refresh'));
+    await act(async () => patched(server(7, { host_key: K })));
+    await settle();
+    expect(lists_(invoke)).toHaveLength(2);
+    expect(surveys(invoke)).toHaveLength(0);
+    await free();
+    expect(surveys(invoke)).toHaveLength(1);
+  });
+
+  it('says a measure may be in the way when a call fails during it, with Stop at hand', async () => {
+    const { invoke } = fake({ failList: 'c' });
+    const el = await browse(invoke);
+    await click(measureRow(el, 'a'));
+    await click(tr(el, 'c'));
+    expect(el.textContent).toContain(
+      'Too many sessions. Folder sizes are being measured on this server. Stop it and try again.',
+    );
+    // The folder opened is `c`, which no measure covers: the banner has its own Stop.
+    expect(line(el).textContent).not.toContain('Measuring');
+    await click(button(el, 'Stop measuring'));
+    // The measure is stopped: the hint has nothing left to point at.
+    expect(el.textContent).toContain('Too many sessions.');
+    expect(el.textContent).not.toContain('Stop it and try again');
+    expect(button(el, 'Stop measuring')).toBeUndefined();
+    await click(button(el, 'sftp.example.com'));
+    expect(line(el).textContent).toContain('Folder sizes stopped');
+  });
+
+  it('points the hint at the folder line’s Stop while the measure covers the open folder', async () => {
+    let fail = false;
+    const { invoke: inner } = fake();
+    const invoke = vi.fn((s: Server, ops: any[]) =>
+      fail && ops[0].op === 'list'
+        ? Promise.reject(new Error('Too many sessions.'))
+        : inner(s, ops),
+    );
+    const el = await browse(invoke);
+    await click(measureRow(el, 'a'));
+    fail = true;
+    await click(button(el, 'Refresh'));
+    expect(el.textContent).toContain('Folder sizes are being measured on this server.');
+    expect(line(el).contains(button(el, 'Stop'))).toBe(true);
+  });
+
+  it('adds no measure hint to a changed host key', async () => {
+    const changed = Object.assign(new Error("The server's host key changed."), {
+      hostKeyChanged: true,
+      hostKey: 'ssh-ed25519 SHA256:new',
+    });
+    const { invoke } = fake({ failList: 'c', failWith: changed });
+    const el = await browse(invoke);
+    await click(button(el, 'Measure folder sizes'));
+    await click(tr(el, 'c'));
+    expect(el.textContent).toContain('SHA256:new');
+    expect(el.textContent).not.toContain('Folder sizes are being measured');
+  });
+
+  it('makes no call after leaving the server', async () => {
+    const { invoke, answer } = fake();
+    const el = await browse(invoke);
+    await click(button(el, 'Measure folder sizes'));
+    await act(async () => render(null, el));
+    await answer(0, { rows: [row('.', 1, 10)], unreached: ['c'] });
+    expect(surveys(invoke)).toHaveLength(1);
+  });
+
+  it('measures with the helper the listing before it updated, with no second update', async () => {
+    const stale = serverFromHook({
+      ...server(7).raw,
+      settings: { ...server(7).raw.settings, host_key: K },
+      config: { runtime: 'python3.12', code: '# old' },
+    })!;
+    const pinServer = vi.fn(async () => server(7, { host_key: K }));
+    const { invoke } = fake();
+    // The parent keeps the updated server, as the app does.
+    function Host() {
+      const [s, setS] = useState(stale);
+      return (
+        <Browser
+          server={s}
+          onServer={setS}
+          invoke={invoke as any}
+          pinServer={pinServer}
+          now={() => NOW}
+        />
+      );
+    }
+    const el = await mount(<Host />);
+    await settle();
+    await click(button(el, 'Measure folder sizes'));
+    expect(pinServer).toHaveBeenCalledTimes(1);
+    expect(surveys(invoke)).toHaveLength(1);
   });
 });

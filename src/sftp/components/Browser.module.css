@@ -246,6 +246,20 @@
 .table {
   width: 100%;
   border-collapse: collapse;
+  /* The columns keep their widths whether a folder is measured or not, so no number moves them. */
+  table-layout: fixed;
+}
+
+.colSize {
+  width: 190px;
+}
+
+.colModified {
+  width: 150px;
+}
+
+.colActions {
+  width: 80px;
 }
 
 .table th {
@@ -298,6 +312,90 @@
   color: var(--text-secondary);
 }
 
+/* A folder's size while it is being read, or before it is reached: muted. */
+.pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.sizeCell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* The folder's bytes over the open folder's; a tiny non-zero share still shows 2px. */
+.share {
+  width: 64px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.shareFill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+/* A folder not measured yet: a link, always shown. */
+.measureBtn {
+  border: none;
+  background: none;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.measureBtn:hover {
+  text-decoration: underline;
+}
+
+/* Between the arrivals and the file list: the open folder's own files on the left, the folder
+   sizes' state and its one button on the right. One height in every state. */
+.folderLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  margin: 0 16px 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.lineRight {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lineState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lineState b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .actionsCol {
   width: 80px;
 }
@@ -314,6 +412,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+/* A long name ends in an ellipsis inside its fixed column. */
+.name .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dirIcon {

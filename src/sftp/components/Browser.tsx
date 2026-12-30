@@ -4,7 +4,9 @@
 // session, so the table never shows a guess. Each listing brings its subfolders' listings too,
 // kept for the visit, so opening a folder seen before is instant and refreshed quietly. The first
 // successful call pins the server's host key (and refreshes stale helper code); a later key
-// change stops every call until the user trusts the new key.
+// change stops every call until the user trusts the new key. Folder sizes (survey.ts) are
+// measured only on a click, one call at a time, each waiting until no call of the user's runs;
+// they are kept per folder for the visit, in memory only.
 import { h, Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { closeModal, confirmModal, promptModal } from '../../ui/Modal.jsx';
@@ -40,9 +42,19 @@ import {
   parentOf,
   rowWindow,
   segmentsOf,
+  type FolderTotals,
   type Sort,
   type SortKey,
 } from '../format.js';
+import {
+  addAnswer,
+  inside,
+  markChanged,
+  newSurvey,
+  rollupChildren,
+  type Rollup,
+  type Survey,
+} from '../survey.js';
 import { deletedNote, folderNameProblem, folderOf, itemCount, matchParts } from '../folders.js';
 import Arrivals from './Arrivals.jsx';
 import { confirmFolderDelete } from './DeleteFolder.jsx';
@@ -155,6 +167,20 @@ type Results = {
 };
 
 const count = (n: number) => n.toLocaleString('en-US');
+const atLeast = (text: string) => `\u2265\u00a0${text}`;
+// Said after a user call's error while sizes are measured: a server may allow one session per user.
+const ONE_SESSION = 'Folder sizes are being measured on this server. Stop it and try again.';
+const filesText = (n: number) => `${count(n)} file${n === 1 ? '' : 's'}`;
+
+// How long ago a measure finished, for "measured <age> ago".
+function ago(finishedAt: number, now: Date): string {
+  const s = Math.max(0, (now.getTime() - finishedAt) / 1000);
+  if (s < 60) return 'less than a minute';
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h`;
+  const d = Math.floor(s / 86400);
+  return `${d} day${d === 1 ? '' : 's'}`;
+}
 const foldersText = (n: number) => `${count(n)} folder${n === 1 ? '' : 's'}`;
 
 // "files" when every match is a file, else "items".
@@ -204,7 +230,29 @@ export default function Browser({
   // The helper is a fresh or just-updated function and still starting: say why it is slow.
   const [starting, setStarting] = useState(false);
   const [, setTick] = useState(0);
-  const [error, setError] = useState<HelperError | null>(null);
+  const [error, setErrorState] = useState<HelperError | null>(null);
+  const [errorWhileCounting, setErrorWhileCounting] = useState(false);
+  // Folder sizes: one survey per folder measured (its root), kept for the visit. `runs` holds the
+  // measures under way, by root; a run that is no longer the one there drops its answers. Stop
+  // sets `stop`: the run ends after the call in flight and keeps its answer.
+  const [kept, setKept] = useState<Map<string, Survey>>(new Map());
+  const keptRef = useRef(kept);
+  const runs = useRef(new Map<string, { stop: boolean }>());
+  const [, setRunsShown] = useState(0);
+  const showRuns = () => setRunsShown((n) => n + 1);
+  const measuring = () => [...runs.current.values()].some((r) => !r.stop);
+  // Stop: each run ends after its call in flight, keeping the answer.
+  const stopRuns = (roots: string[]) => {
+    for (const root of roots) {
+      const run = runs.current.get(root);
+      if (run) run.stop = true;
+    }
+    showRuns();
+  };
+  const setError = (e: HelperError | null) => {
+    setErrorState(e);
+    setErrorWhileCounting(e !== null && measuring());
+  };
   const [note, setNote] = useState('');
   const [filter, setFilter] = useState('');
   // Kept for the visit, across folders.
@@ -275,12 +323,30 @@ export default function Browser({
     return () => clearInterval(t);
   }, [busy !== null]);
 
+  // The one survey call at a time. `turn` waits until no other survey call and no call of the
+  // user's is in flight; `wake` lets the waiting ones look again when either ends.
+  const surveyCalling = useRef(false);
+  const waiters = useRef<(() => void)[]>([]);
+  const wake = () => {
+    for (const w of waiters.current.splice(0)) w();
+  };
+  const turn = async () => {
+    while (surveyCalling.current || inFlight.current > 0)
+      await new Promise<void>((r) => waiters.current.push(r));
+    surveyCalling.current = true;
+  };
+  const endTurn = () => {
+    surveyCalling.current = false;
+    wake();
+  };
+
   // One session for `ops`. A helper whose code is older than this build is updated first, so
   // the call runs the current code; the first success pins the host key.
   const release = () => {
     if (--inFlight.current === 0) {
       setBusy(null);
       setStarting(false);
+      wake();
     }
   };
   // Keeps the busy state across the several calls of one transfer, so it does not flicker.
@@ -291,6 +357,29 @@ export default function Browser({
     } finally {
       release();
     }
+  };
+
+  // The server to call, its helper updated first when older than this build. Calls that start
+  // together share one PATCH.
+  const patching = useRef<Promise<Server> | null>(null);
+  const ready = (): Promise<Server> => {
+    if (patching.current) return patching.current;
+    const s = serverRef.current;
+    if (!s.stale) return Promise.resolve(s);
+    const p = pinServer(s, null).then(
+      (fresh) => {
+        patching.current = null;
+        serverRef.current = fresh;
+        onServer(fresh);
+        return fresh;
+      },
+      (err) => {
+        patching.current = null;
+        throw err;
+      },
+    );
+    patching.current = p;
+    return p;
   };
 
   const call = async (
@@ -308,12 +397,8 @@ export default function Browser({
           : { ...b, label, quiet: false, cancel },
     );
     try {
-      let s = serverRef.current;
-      if (s.stale) {
-        s = await pinServer(s, null);
-        serverRef.current = s;
-        onServer(s);
-      }
+      // Not awaited when nothing is to update, so an up-to-date call starts at once.
+      const s = patching.current || serverRef.current.stale ? await ready() : serverRef.current;
       const r = await invoke(s, ops, () => setStarting(true));
       if (r.hostKey && !s.hostKey)
         pinServer(s, r.hostKey).then(onServer, () => {
@@ -385,6 +470,105 @@ export default function Browser({
     }
   };
 
+  const putKept = (next: Map<string, Survey>) => {
+    keptRef.current = next;
+    setKept(next);
+  };
+  const putSurvey = (s: Survey) => putKept(new Map(keptRef.current).set(s.root, s));
+  // A change made through the app leaves every size measured above it out of date.
+  const changed = (path: string) =>
+    putKept(new Map([...keptRef.current].map(([root, s]) => [root, markChanged(s, path)])));
+
+  // Measures everything below `root`, one call after another until no folder is left, Stop, or
+  // an error (kept, with the sizes so far). `resume` continues a survey from the folders it had
+  // left. Never through `call`: it must not cover the list or delay the user's calls.
+  const measureBelow = async (root: string, resume?: Survey) => {
+    const current = runs.current.get(root);
+    // Continue while a stopped run's last call is still in flight resumes that run, so the server
+    // never gets a second session for it.
+    if (current && (current.stop || !resume)) {
+      current.stop = false;
+      showRuns();
+      return;
+    }
+    const run = { stop: false };
+    runs.current.set(root, run);
+    let first: Survey;
+    const base = resume && (keptRef.current.get(root) ?? resume);
+    if (base && base.frontier.length) first = { ...base, error: null };
+    else {
+      // A new measure covers the ones strictly inside it: they are dropped, and so are their runs.
+      const next = new Map(keptRef.current);
+      for (const k of [...next.keys(), ...runs.current.keys()])
+        if (k !== root && inside(root, k)) {
+          next.delete(k);
+          runs.current.delete(k);
+        }
+      // The root starts as the one folder left, so a first call that fails can be continued.
+      first = { ...newSurvey(root), frontier: [root] };
+      keptRef.current = next;
+    }
+    putSurvey(first);
+    showRuns();
+    const mine = () => alive.current && runs.current.get(root) === run;
+    let paths = first.frontier;
+    while (paths.length) {
+      await turn();
+      let r: OpResult | null = null;
+      const started = Date.now();
+      try {
+        if (!mine() || run.stop) break;
+        const s = await ready();
+        // A call of the user's started meanwhile: it goes first.
+        if (inFlight.current > 0) continue;
+        const [res] = (await invoke(s, [{ op: 'survey', paths: paths.map((p) => p || '.') }]))
+          .results;
+        r = res ?? { ok: false, error: 'The survey failed.' };
+      } catch (e) {
+        r = { ok: false, error: errorText(e, 'The survey failed.') };
+      } finally {
+        endTurn();
+      }
+      if (!r) continue;
+      if (!mine()) return;
+      let next = addAnswer(
+        keptRef.current.get(root) ?? newSurvey(root),
+        r,
+        Date.now() - started,
+        now().getTime(),
+      );
+      const read = (r.rows ?? []).length > 0;
+      // A root that cannot be listed comes back as skipped, with no rows and no error.
+      if (
+        r.ok &&
+        !read &&
+        Array.isArray(r.skipped) &&
+        r.skipped.some((p) => (p === '.' ? '' : p) === root)
+      )
+        next = { ...next, error: 'The folder could not be listed.', finishedAt: null };
+      // A call that read nothing and left the same folders would be repeated for ever.
+      const sent = new Set(paths);
+      if (
+        r.ok &&
+        !read &&
+        !(Array.isArray(r.skipped) && r.skipped.length) &&
+        next.frontier.length === sent.size &&
+        next.frontier.every((p) => sent.has(p))
+      )
+        next = {
+          ...next,
+          error: `Could not read ${next.frontier[0] || server.host} within the 30 s Rossum allows for one call.`,
+        };
+      putSurvey(next);
+      if (next.finishedAt !== null || next.error || run.stop) break;
+      paths = next.frontier;
+    }
+    if (runs.current.get(root) === run) {
+      runs.current.delete(root);
+      showRuns();
+    }
+  };
+
   const create = async () => {
     if (!creating || creatingNow.current) return;
     const name = creating.name;
@@ -407,6 +591,7 @@ export default function Browser({
       creatingNow.current = false;
     }
     if (ok) {
+      changed(joinPath(dir, name));
       setCreating(null);
       setFresh(joinPath(dir, name));
     } else if (!cancelledCreate.current) {
@@ -501,6 +686,8 @@ export default function Browser({
     load(loc?.hookId === server.hookId ? loc.dir : '');
     return () => {
       alive.current = false;
+      // Leaving the server ends every measure: no call or update follows.
+      runs.current.clear();
     };
   }, []);
 
@@ -590,8 +777,10 @@ export default function Browser({
     if (selected && pathOf(selected) === path) setSelected(null);
     // A match's folder may be one whose cached listing still holds the file.
     cache.current.delete(parentOf(path));
-    if (await load(dir, [{ op: 'delete', path }], `Deleted ${e.name}`, `Deleting ${e.name}`))
+    if (await load(dir, [{ op: 'delete', path }], `Deleted ${e.name}`, `Deleting ${e.name}`)) {
+      changed(path);
       dropMatch(path);
+    }
   };
 
   // A folder of the open one, with everything in it, after the dialog's count and an explicit
@@ -660,6 +849,7 @@ export default function Browser({
         failure = err as HelperError;
       }
     });
+    if (deleted > 0) changed(path);
     for (const key of [...cache.current.keys()])
       if (key === path || key.startsWith(path + '/')) cache.current.delete(key);
     if (selected && (pathOf(selected) === path || pathOf(selected).startsWith(path + '/')))
@@ -692,8 +882,11 @@ export default function Browser({
         `Moved ${e.name} to ${to}`,
         `Moving ${e.name}`,
       )
-    )
+    ) {
+      changed(from);
+      changed(to);
       dropMatch(from);
+    }
   };
 
   // One file: in one call when it fits, else part by part into `.name.part`, renamed over the
@@ -711,7 +904,7 @@ export default function Browser({
         data: bytesToBase64(bytes.subarray(r.offset, r.offset + r.length)),
       });
       if (ranges.length === 1) {
-        await load(dir, [op(path, ranges[0])], `Uploaded ${f.name}`, label);
+        if (await load(dir, [op(path, ranges[0])], `Uploaded ${f.name}`, label)) changed(path);
         return;
       }
       const part = partPathOf(path);
@@ -727,12 +920,15 @@ export default function Browser({
         if (cancelRef.current) throw new Cancelled();
         const last = ranges[ranges.length - 1];
         transferring(label, last.offset, bytes.length);
-        await load(
-          dir,
-          [op(part, last), { op: 'rename', path: part, to: path, replace: true }],
-          `Uploaded ${f.name}`,
-          label,
-        );
+        if (
+          await load(
+            dir,
+            [op(part, last), { op: 'rename', path: part, to: path, replace: true }],
+            `Uploaded ${f.name}`,
+            label,
+          )
+        )
+          changed(path);
       } catch (err) {
         // Best effort: take the unfinished part away, then list the folder as it is.
         await load(dir, [{ op: 'delete', path: part }]);
@@ -760,6 +956,54 @@ export default function Browser({
 
   const open = (e: Entry) => (e.dir ? load(pathOf(e)) : setSelected(e));
 
+  // Folder sizes on screen. A folder's numbers come from the deepest kept survey covering it; the
+  // folders of one survey are rolled up in one pass. `group` is every survey the folder line speaks
+  // for: the one covering the open folder, and the ones giving the folders their numbers. It is
+  // empty while some folder is not measured and nothing covers the open folder.
+  const folders = useMemo(() => (entries ?? []).filter((e) => e.dir).map((e) => e.name), [entries]);
+  const sizes = useMemo(() => {
+    const coverOf = (path: string) => {
+      let best: Survey | null = null;
+      for (const s of kept.values())
+        if (inside(s.root, path) && (!best || s.root.length > best.root.length)) best = s;
+      return best;
+    };
+    const bySurvey = new Map<Survey, string[]>();
+    for (const name of folders) {
+      const s = coverOf(joinPath(dir, name));
+      if (s) bySurvey.set(s, [...(bySurvey.get(s) ?? []), name]);
+    }
+    const rows = new Map<string, { survey: Survey; r: Rollup | undefined }>();
+    for (const [survey, names] of bySurvey) {
+      const got = rollupChildren(survey, dir, names);
+      for (const name of names) rows.set(name, { survey, r: got.get(name) });
+    }
+    const line = coverOf(dir);
+    const group = new Set<Survey>(line ? [line] : []);
+    for (const v of rows.values()) group.add(v.survey);
+    const covered = line !== null || (folders.length > 0 && rows.size === folders.length);
+    let bytes = 0;
+    let complete = true;
+    for (const name of folders) {
+      const r = rows.get(name)?.r;
+      bytes += r?.bytes ?? 0;
+      if (!r?.complete) complete = false;
+    }
+    return { rows, group: [...group], covered, bytes, complete };
+  }, [kept, dir, folders]);
+  // Only a complete size orders a folder; the others sort as 0.
+  const totals: FolderTotals = useMemo(() => {
+    const byName = new Map<string, number>();
+    for (const [name, { r }] of sizes.rows) if (r?.complete) byName.set(name, r.bytes);
+    return (name: string) => byName.get(name) ?? null;
+  }, [sizes]);
+  const live = (s: Survey) => {
+    const run = runs.current.get(s.root);
+    return !!run && !run.stop;
+  };
+  // Stopped part-way or failed: Continue resumes it.
+  const unfinished = (s: Survey) => s.finishedAt === null || !!s.error;
+
   // Only "This folder" filters as the user types; "+ Subfolders" waits for Enter.
   const q = scope === 'here' ? filter.trim().toLowerCase() : '';
   // Sorting a large folder is the costly part of a render, so it runs only when its inputs change,
@@ -775,10 +1019,11 @@ export default function Browser({
                 (!day || (!e.dir && sameDay(dayOf(e), day))),
             ),
             sort,
+            totals,
           ),
-    [entries, results, q, day, sort],
+    [entries, results, q, day, sort, totals],
   );
-  const cols = results ? 5 : 4;
+  const cols = 4 + (results ? 1 : 0);
   const windowed = visible.length > WINDOW_FROM;
   // jsdom has no layout, so with no measured height a large folder shows its first rows.
   const { start, end } = windowed
@@ -786,20 +1031,20 @@ export default function Browser({
     : { start: 0, end: visible.length };
   const rows = visible.slice(start, end);
   // The default order reads as Modified, newest first, since that is how the files run.
-  const shown: Sort = sort ?? { key: 'mtime', desc: true };
+  const order: Sort = sort ?? { key: 'mtime', desc: true };
   const header = (key: SortKey, label: string, cls?: string) => (
     <th
       class={cls}
-      aria-sort={shown.key === key ? (shown.desc ? 'descending' : 'ascending') : undefined}
+      aria-sort={order.key === key ? (order.desc ? 'descending' : 'ascending') : undefined}
     >
       <button
         type="button"
         class={styles.sortBtn}
-        onClick={() => setSort(shown.key === key ? { key, desc: !shown.desc } : firstSort(key))}
+        onClick={() => setSort(order.key === key ? { key, desc: !order.desc } : firstSort(key))}
       >
         {label}
         <span class={styles.sortArrow} aria-hidden="true">
-          {shown.key === key ? (shown.desc ? '\u25be' : '\u25b4') : ''}
+          {order.key === key ? (order.desc ? '\u25be' : '\u25b4') : ''}
         </span>
       </button>
     </th>
@@ -809,6 +1054,109 @@ export default function Browser({
   const todayStart = dayOf({ mtime: today.getTime() / 1000 });
   const loading = busy !== null && !busy.quiet;
   const elapsed = busy ? Math.floor((Date.now() - busy.since) / 1000) : 0;
+  const pending = (text: string) => <span class={styles.pending}>{text}</span>;
+  // A folder row's Size: measured, the size and its share of the open folder's folders; being
+  // read, what is read so far; not reached yet, "waiting"; not measured, a Measure link.
+  const folderSize = (e: Entry) => {
+    const path = joinPath(dir, e.name);
+    const v = sizes.rows.get(e.name);
+    const r = v?.r;
+    if (v && r?.complete) {
+      const share = sizes.complete && sizes.bytes > 0 ? r.bytes / sizes.bytes : null;
+      return (
+        <span class={styles.sizeCell}>
+          {formatSize(r.bytes)}
+          {share !== null && (
+            <span class={styles.share} aria-hidden="true">
+              <span
+                class={styles.shareFill}
+                style={{ width: `${Math.min(share, 1) * 100}%`, minWidth: r.bytes > 0 ? '2px' : 0 }}
+              />
+            </span>
+          )}
+        </span>
+      );
+    }
+    const reached = !!v && !!r && v.survey.rows.has(path);
+    if (v && live(v.survey))
+      return reached ? (
+        <span class={styles.pending}>
+          <span class={styles.spinner} aria-hidden="true" />
+          {atLeast(formatSize(r!.bytes))}
+        </span>
+      ) : (
+        pending('waiting')
+      );
+    if (v && r && (reached || unfinished(v.survey))) return pending(atLeast(formatSize(r.bytes)));
+    return (
+      <button
+        type="button"
+        class={styles.measureBtn}
+        onClick={(ev) => {
+          ev.stopPropagation();
+          measureBelow(path);
+        }}
+      >
+        Measure
+      </button>
+    );
+  };
+
+  // The folder line's right side: the folder sizes' state and its one button. It speaks for every
+  // survey covering the open folder or one of its folders, a row's own measure included.
+  const folderLine = () => {
+    const group = sizes.group;
+    const size = (complete: boolean) => (
+      <b>{complete ? formatSize(sizes.bytes) : atLeast(formatSize(sizes.bytes))}</b>
+    );
+    const btn = (label: string, onClick: () => void) => (
+      <button type="button" class={`${ctl.btn} ${ctl.btnSm}`} onClick={onClick}>
+        {label}
+      </button>
+    );
+    const running = group.filter(live);
+    if (running.length)
+      return (
+        <Fragment>
+          <span class={styles.lineState}>
+            <span class={styles.spinner} aria-hidden="true" />
+            {running.every((s) => s.calls === 0) ? (
+              'Measuring folder sizes…'
+            ) : (
+              <Fragment>Measuring folder sizes · {size(false)} so far</Fragment>
+            )}
+          </span>
+          {btn('Stop', () => stopRuns(group.map((s) => s.root)))}
+        </Fragment>
+      );
+    const open = group.filter(unfinished);
+    if (open.length) {
+      const errors = open.map((s) => s.error).filter(Boolean);
+      return (
+        <Fragment>
+          <span class={styles.lineState} title={errors.join('\n') || undefined}>
+            Folder sizes {errors.length ? 'failed' : 'stopped'} · {size(false)}
+          </span>
+          {btn('Continue', () => {
+            for (const s of open) measureBelow(s.root, s);
+          })}
+        </Fragment>
+      );
+    }
+    if (!sizes.covered)
+      return folders.length > 0 ? btn('Measure folder sizes', () => measureBelow(dir)) : null;
+    const at = Math.min(...group.map((s) => s.finishedAt!));
+    return (
+      <Fragment>
+        <span class={styles.lineState}>
+          Folders: {size(sizes.complete)} · measured {ago(at, today)} ago
+          {group.some((s) => s.changed) && ' · changed since'}
+        </span>
+        {btn('Measure again', () => measureBelow(dir))}
+      </Fragment>
+    );
+  };
+  const direct = (entries ?? []).filter((e) => !e.dir);
 
   return (
     <div class={styles.root}>
@@ -899,7 +1247,17 @@ export default function Browser({
               {error.hostKeyChanged
                 ? `The host key of ${server.host} changed. It was ${server.hostKey}; it is now ${error.hostKey}. If the server was not rebuilt or moved, someone may be intercepting the connection.`
                 : errorText(error, 'The action failed.')}
+              {errorWhileCounting && !error.hostKeyChanged && measuring() && ` ${ONE_SESSION}`}
             </span>
+            {errorWhileCounting && !error.hostKeyChanged && measuring() && (
+              <button
+                type="button"
+                class={`${ctl.btn} ${ctl.btnSm}`}
+                onClick={() => stopRuns([...runs.current.keys()])}
+              >
+                Stop measuring
+              </button>
+            )}
             {error.hostKeyChanged && error.hostKey ? (
               <button
                 type="button"
@@ -960,7 +1318,18 @@ export default function Browser({
             ) : null}
           </Fragment>
         ) : (
-          hasFiles && <Arrivals entries={entries!} now={today} day={day} onDay={setDay} />
+          <Fragment>
+            {hasFiles && <Arrivals entries={entries!} now={today} day={day} onDay={setDay} />}
+            {entries && (
+              <div class={styles.folderLine}>
+                <span title="Directly in this folder, not in its subfolders">
+                  {foldersText(entries.length - direct.length)} · {filesText(direct.length)} ·{' '}
+                  {formatSize(direct.reduce((n, e) => n + e.size, 0))} in this folder
+                </span>
+                <span class={styles.lineRight}>{folderLine()}</span>
+              </div>
+            )}
+          </Fragment>
         )}
 
         <div
@@ -1053,6 +1422,13 @@ export default function Browser({
             </div>
           )}
           <table class={styles.table + (loading ? ' ' + styles.dimmed : '')}>
+            <colgroup>
+              <col />
+              {results && <col />}
+              <col class={styles.colSize} />
+              <col class={styles.colModified} />
+              <col class={styles.colActions} />
+            </colgroup>
             <thead>
               <tr>
                 {header('name', 'Name')}
@@ -1125,118 +1501,124 @@ export default function Browser({
                   </td>
                 </tr>
               ) : (
-                rows.map((e, i) => (
-                  <tr
-                    key={pathOf(e)}
-                    ref={
-                      windowed && i === 0 && !rowHeight
-                        ? (el: HTMLTableRowElement | null) => {
-                            if (el?.offsetHeight) setRowHeight(el.offsetHeight);
-                          }
-                        : undefined
-                    }
-                    class={
-                      styles.row +
-                      ((selected && pathOf(selected) === pathOf(e)) ||
-                      (e.dir && pathOf(e) === fresh)
-                        ? ' ' + styles.selected
-                        : '')
-                    }
-                    tabIndex={0}
-                    onClick={() => open(e)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'Enter' && ev.target === ev.currentTarget) open(e);
-                    }}
-                  >
-                    <td>
-                      <span class={styles.name}>
-                        <span class={e.dir ? styles.dirIcon : styles.fileIcon}>
-                          {e.dir ? DIR_ICON : FILE_ICON}
-                        </span>
-                        <span class={styles.mono}>
-                          {results
-                            ? matchParts(e.name, results.query).map((p) =>
-                                p.hit ? <mark class={styles.hit}>{p.text}</mark> : p.text,
-                              )
-                            : e.name}
-                        </span>
-                        {!e.dir && sameDay(dayOf(e), todayStart) && (
-                          <span class={styles.tagNew}>New today</span>
-                        )}
-                      </span>
-                    </td>
-                    {results && (
+                rows.map((e, i) => {
+                  // Only the listing's folders are measured; a search's rows are not.
+                  const size = e.dir && !results ? folderSize(e) : null;
+                  return (
+                    <tr
+                      key={pathOf(e)}
+                      ref={
+                        windowed && i === 0 && !rowHeight
+                          ? (el: HTMLTableRowElement | null) => {
+                              if (el?.offsetHeight) setRowHeight(el.offsetHeight);
+                            }
+                          : undefined
+                      }
+                      class={
+                        styles.row +
+                        ((selected && pathOf(selected) === pathOf(e)) ||
+                        (e.dir && pathOf(e) === fresh)
+                          ? ' ' + styles.selected
+                          : '')
+                      }
+                      tabIndex={0}
+                      onClick={() => open(e)}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' && ev.target === ev.currentTarget) open(e);
+                      }}
+                    >
                       <td>
-                        {(() => {
-                          const where = folderOf(e as Match, results.from);
-                          return (
+                        <span class={styles.name}>
+                          <span class={e.dir ? styles.dirIcon : styles.fileIcon}>
+                            {e.dir ? DIR_ICON : FILE_ICON}
+                          </span>
+                          <span class={styles.mono}>
+                            {results
+                              ? matchParts(e.name, results.query).map((p) =>
+                                  p.hit ? <mark class={styles.hit}>{p.text}</mark> : p.text,
+                                )
+                              : e.name}
+                          </span>
+                          {!e.dir && sameDay(dayOf(e), todayStart) && (
+                            <span class={styles.tagNew}>New today</span>
+                          )}
+                        </span>
+                      </td>
+                      {results && (
+                        <td>
+                          {(() => {
+                            const where = folderOf(e as Match, results.from);
+                            return (
+                              <button
+                                type="button"
+                                class={styles.where}
+                                title={`Open ${where === '.' ? results.from || server.host : joinPath(results.from, where)}`}
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  // The folder searched is the one open: show() would keep the results.
+                                  endResults();
+                                  load(
+                                    where === '.' ? results.from : joinPath(results.from, where),
+                                  );
+                                }}
+                              >
+                                {where}
+                              </button>
+                            );
+                          })()}
+                        </td>
+                      )}
+                      <td class={styles.num}>{e.dir ? size : formatSize(e.size)}</td>
+                      <td class={styles.modified}>{formatWhen(e.mtime, today)}</td>
+                      <td class={styles.num}>
+                        {e.dir && !results && (
+                          <span class={styles.rowActions}>
                             <button
                               type="button"
-                              class={styles.where}
-                              title={`Open ${where === '.' ? results.from || server.host : joinPath(results.from, where)}`}
+                              class={`${ctl.iconBtn} ${styles.deleteBtn}`}
+                              aria-label={`Delete folder ${e.name}`}
+                              title="Delete folder"
                               onClick={(ev) => {
                                 ev.stopPropagation();
-                                // The folder searched is the one open: show() would keep the results.
-                                endResults();
-                                load(where === '.' ? results.from : joinPath(results.from, where));
+                                removeFolder(e);
                               }}
                             >
-                              {where}
+                              {DELETE_ICON}
                             </button>
-                          );
-                        })()}
+                          </span>
+                        )}
+                        {!e.dir && (
+                          <span class={styles.rowActions}>
+                            <button
+                              type="button"
+                              class={ctl.iconBtn}
+                              aria-label={`Download ${e.name}`}
+                              title="Download"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                download(e);
+                              }}
+                            >
+                              {DOWNLOAD_ICON}
+                            </button>
+                            <button
+                              type="button"
+                              class={`${ctl.iconBtn} ${styles.deleteBtn}`}
+                              aria-label={`Delete ${e.name}`}
+                              title="Delete"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                remove(e);
+                              }}
+                            >
+                              {DELETE_ICON}
+                            </button>
+                          </span>
+                        )}
                       </td>
-                    )}
-                    <td class={styles.num}>{e.dir ? '' : formatSize(e.size)}</td>
-                    <td class={styles.modified}>{formatWhen(e.mtime, today)}</td>
-                    <td class={styles.num}>
-                      {e.dir && !results && (
-                        <span class={styles.rowActions}>
-                          <button
-                            type="button"
-                            class={`${ctl.iconBtn} ${styles.deleteBtn}`}
-                            aria-label={`Delete folder ${e.name}`}
-                            title="Delete folder"
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              removeFolder(e);
-                            }}
-                          >
-                            {DELETE_ICON}
-                          </button>
-                        </span>
-                      )}
-                      {!e.dir && (
-                        <span class={styles.rowActions}>
-                          <button
-                            type="button"
-                            class={ctl.iconBtn}
-                            aria-label={`Download ${e.name}`}
-                            title="Download"
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              download(e);
-                            }}
-                          >
-                            {DOWNLOAD_ICON}
-                          </button>
-                          <button
-                            type="button"
-                            class={`${ctl.iconBtn} ${styles.deleteBtn}`}
-                            aria-label={`Delete ${e.name}`}
-                            title="Delete"
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              remove(e);
-                            }}
-                          >
-                            {DELETE_ICON}
-                          </button>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                    </tr>
+                  );
+                })
               )}
               {end < visible.length && (
                 <tr aria-hidden="true" class={styles.spacer}>

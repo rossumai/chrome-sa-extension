@@ -1,4 +1,4 @@
-// SFTP (experimental): browse the SFTP servers an org imports from and exports to. A browser
+// SFTP: browse the SFTP servers an org imports from and exports to. A browser
 // extension cannot open a TCP connection, so every SFTP call runs in a helper hook in the
 // connected org (servers.ts, helperCode.ts): the Console invokes it and it talks SSH. The
 // first view lists the org's saved servers; opening one browses it, and the bar's "SFTP

@@ -19,8 +19,11 @@ export function segmentsOf(dir: string): { name: string; path: string }[] {
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  // The unit follows the ROUNDED value, so 1048575 B reads 1.0 MB, never 1024.0 KB.
+  let i = 0;
+  while (i < units.length - 1 && Number((bytes / 1024 ** (i + 1)).toFixed(1)) >= 1024) i++;
+  return `${(bytes / 1024 ** (i + 1)).toFixed(1)} ${units[i]}`;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -43,25 +46,29 @@ const collator = new Intl.Collator();
 export type SortKey = 'name' | 'size' | 'mtime';
 export type Sort = { key: SortKey; desc: boolean };
 
+/** A measured folder's bytes, everything below it included; null when it was not measured. */
+export type FolderTotals = (name: string) => number | null;
+
 /** What a first click on a column sorts by: names A to Z, the biggest and the newest first. */
 export const firstSort = (key: SortKey): Sort => ({ key, desc: key !== 'name' });
 
 /**
  * Folders always come first. With no column picked (`null`), folders go by name and files newest
- * first. A picked column orders both groups, except Size, which folders do not have: they stay
- * A to Z. Ties fall back to the name.
+ * first. A picked column orders both groups. A folder's size is its measured size from `totals`,
+ * and a folder that was not measured sorts as 0. Ties fall back to the name.
  */
 export function orderEntries<T extends { name: string; size: number; mtime: number; dir: boolean }>(
   entries: T[],
   sort: Sort | null,
+  totals?: FolderTotals,
 ): T[] {
   const byName = (a: T, b: T) => collator.compare(a.name, b.name);
+  const size = (e: T) => (e.dir ? (totals?.(e.name) ?? 0) : e.size);
   return [...entries].sort((a, b) => {
     if (a.dir !== b.dir) return a.dir ? -1 : 1;
     if (!sort) return a.dir ? byName(a, b) : b.mtime - a.mtime;
-    if (sort.key === 'size' && a.dir) return byName(a, b);
     if (sort.key === 'name') return sort.desc ? byName(b, a) : byName(a, b);
-    const c = sort.key === 'size' ? a.size - b.size : a.mtime - b.mtime;
+    const c = sort.key === 'size' ? size(a) - size(b) : a.mtime - b.mtime;
     return (sort.desc ? -c : c) || byName(a, b);
   });
 }

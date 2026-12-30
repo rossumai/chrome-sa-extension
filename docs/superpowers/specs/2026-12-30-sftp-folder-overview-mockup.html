@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SFTP folder overview: mockup</title>
+<style>
+:root {
+  --bg-base: #f1f1f5; --bg-card: #ffffff; --bg-hover: #e8e8ee; --bg-sidebar: #f8f8fb;
+  --text-primary: #1a1a24; --text-secondary: #7a7a8c; --border: #dcdce4;
+  --accent: #4270db; --accent-hover: #3560c5; --warning: #b45309;
+  --warning-bg: #fef3c7; --warning-fg: #92400e; --warning-border: #fde68a;
+  --info-bg: #eaf1fd; --info-fg: #1e40af; --info-border: #c7daf8;
+  --success: #22883e;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'SF Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  --radius: 6px; --shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font-sans); font-size: 13px; color: var(--text-primary); background: #2a2a33; }
+
+/* Mockup chrome (not part of the design) */
+.switcher { display: flex; gap: 8px; align-items: center; padding: 10px 16px; color: #ddd; font-size: 12px; }
+.switcher b { color: #fff; margin-right: 6px; }
+.switcher button { font: inherit; padding: 5px 12px; border-radius: 999px; border: 1px solid #555; background: #3a3a45; color: #eee; cursor: pointer; }
+.switcher button.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.switcher .hint { margin-left: auto; color: #aaa; }
+
+/* Console shell */
+.frame { width: 1440px; height: 900px; margin: 0 auto 24px; display: flex; background: var(--bg-base); border-radius: 8px; overflow: hidden; }
+.rail { width: 76px; background: var(--bg-sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 12px; }
+.rail span { width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; color: var(--text-secondary); font-size: 10px; }
+.rail span.is-here { background: var(--bg-hover); color: var(--accent); font-weight: 700; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-bottom: 1px solid var(--border); background: var(--bg-card); font-family: var(--font-mono); font-size: 12px; }
+.bar .home { font-family: var(--font-sans); font-weight: 600; color: var(--accent); }
+.bar .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.bar .org { margin-left: auto; font-family: var(--font-sans); color: var(--text-secondary); }
+
+/* Toolbar */
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; }
+.crumbs { font-family: var(--font-mono); font-size: 12px; display: flex; align-items: center; }
+.crumbs span { padding: 3px 6px; color: var(--text-secondary); }
+.crumbs .last { color: var(--text-primary); font-weight: 600; }
+.crumbs .sep { padding: 0; opacity: 0.6; }
+.note { flex: 1; font-size: 11px; color: var(--text-secondary); }
+.search { display: flex; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; height: 28px; overflow: hidden; }
+.search .scope { padding: 0 8px; display: flex; align-items: center; font-size: 11px; background: var(--bg-hover); color: var(--text-secondary); border-right: 1px solid var(--border); }
+.search input { border: none; width: 200px; padding: 0 8px; font: inherit; font-size: 12px; }
+.btn { height: 28px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-card); font: inherit; font-size: 12px; color: var(--text-primary); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--bg-hover); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-sm { height: 24px; padding: 0 10px; font-size: 11px; }
+.btn-link { border: none; background: none; color: var(--accent); padding: 0 4px; height: auto; font-size: 11px; }
+.btn-link:hover { background: none; text-decoration: underline; }
+
+/* Cards (same shell as the arrivals strip) */
+.card { margin: 0 16px 10px; padding: 10px 14px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
+.head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; flex-wrap: wrap; }
+.head strong { font-weight: 600; }
+.muted { color: var(--text-secondary); }
+.head .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+/* Overview: totals */
+.totals { display: flex; gap: 28px; margin: 10px 0 12px; }
+.stat .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.stat .k { font-size: 11px; color: var(--text-secondary); margin-top: 1px; }
+.stat.is-partial .v { color: var(--text-secondary); }
+.stat.is-partial .v::before { content: '\2265\00a0'; font-weight: 400; }
+
+.cols { display: grid; grid-template-columns: 1.25fr 1fr; gap: 28px; }
+.sub { font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; display: flex; gap: 6px; }
+.sub .muted { font-weight: 400; }
+
+/* Age bar */
+.agebar { display: flex; height: 12px; border-radius: 3px; overflow: hidden; gap: 2px; }
+.agebar span { height: 100%; }
+.age-0 { background: #4270db; } .age-1 { background: #6b8fe3; } .age-2 { background: #98b2ec; }
+.age-3 { background: #c3d2f4; } .age-4 { background: #d9d9e2; }
+.legend { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; font-size: 11px; }
+.legend div { display: flex; flex-direction: column; }
+.legend .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+.legend b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.legend .muted { font-size: 10px; }
+
+.types { display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
+.types .t { display: grid; grid-template-columns: 44px 1fr 72px 64px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.types .t .ext { font-family: var(--font-mono); }
+.types .t .track { height: 6px; background: var(--bg-hover); border-radius: 999px; overflow: hidden; }
+.types .t .fill { height: 100%; background: var(--accent); opacity: 0.75; }
+.types .t .n { text-align: right; color: var(--text-secondary); }
+
+.callout { margin-top: 12px; padding: 7px 10px; border-radius: var(--radius); background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning-fg); font-size: 12px; display: flex; gap: 8px; align-items: center; }
+.callout .mono { font-family: var(--font-mono); }
+
+/* Scan progress */
+.progress { height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); overflow: hidden; position: relative; margin-top: 10px; }
+.progress::after { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent); animation: slide 1.2s ease-in-out infinite; }
+@keyframes slide { from { left: -30%; } to { left: 100%; } }
+.spinner { width: 11px; height: 11px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; vertical-align: -1px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Arrivals strip (as today, condensed) */
+.days { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; align-items: end; margin-top: 8px; }
+.day { display: flex; flex-direction: column; gap: 4px; }
+.stack { height: 44px; display: flex; flex-direction: column-reverse; gap: 2px; padding: 0 3px 2px; }
+.tick { height: 5px; border-radius: 1px; background: var(--accent); opacity: 0.85; }
+.lbl { font-size: 10px; color: var(--text-secondary); text-align: center; }
+.lbl.is-today { color: var(--text-primary); font-weight: 700; }
+.lbl.is-weekend { opacity: 0.55; }
+
+/* Table */
+.wrap { flex: 1; min-height: 0; overflow: auto; margin: 0 16px 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
+table { width: 100%; border-collapse: collapse; }
+th { position: sticky; top: 0; background: var(--bg-card); padding: 8px 12px; border-bottom: 1px solid var(--border); text-align: left; font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+td { padding: 5px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; height: 32px; }
+tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: var(--bg-hover); }
+.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+th.num { text-align: right; }
+.name { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 12px; }
+.ico-dir { color: var(--accent); display: flex; } .ico-file { color: var(--text-secondary); display: flex; }
+.tag-new { font-family: var(--font-sans); font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--info-bg); color: var(--info-fg); }
+.sizecell { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.share { width: 64px; height: 6px; border-radius: 999px; background: var(--bg-hover); overflow: hidden; }
+.share i { display: block; height: 100%; background: var(--accent); opacity: 0.7; }
+.old-warn { color: var(--warning-fg); font-weight: 600; }
+.pending { color: var(--text-secondary); opacity: 0.7; }
+.row-count { visibility: hidden; }
+tbody tr:hover .row-count, .row-count.is-shown { visibility: visible; }
+.acts { color: var(--text-secondary); text-align: right; letter-spacing: 6px; }
+
+.annot { position: absolute; background: #db2777; color: #fff; font-size: 11px; font-weight: 600; border-radius: 999px; width: 20px; height: 20px; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.notes { width: 1440px; margin: 0 auto 40px; color: #ddd; font-size: 13px; line-height: 1.55; }
+.notes h3 { color: #fff; font-size: 14px; margin: 16px 0 6px; }
+.notes li { margin-bottom: 4px; }
+.notes .pin { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #db2777; color: #fff; font-size: 11px; font-weight: 600; margin-right: 6px; }
+[data-state] { display: none; }
+body.s-idle [data-state~="idle"], body.s-scan [data-state~="scan"], body.s-done [data-state~="done"] { display: revert; }
+</style>
+</head>
+<body class="s-done">
+
+<div class="switcher">
+  <b>State</b>
+  <button data-s="idle">1 · Not counted yet</button>
+  <button data-s="scan">2 · Counting</button>
+  <button data-s="done" class="is-on">3 · Counted</button>
+  <span class="hint">Fictional server and data. 1440×900, light mode. Pink pins are explained below the frame.</span>
+</div>
+
+<div class="frame" style="position:relative">
+  <nav class="rail">
+    <span>MDH</span><span>Audit</span><span>Build</span><span>Galaxy</span><span>Insp.</span><span>Fabry</span><span>CIB</span><span class="is-here">SFTP</span>
+  </nav>
+  <div class="main">
+    <div class="bar">
+      <span class="home">SFTP servers</span><span class="muted">/</span><span class="dot"></span><span>ap@sftp.example.com:22</span>
+      <span class="org">Acme AP · org: 123456 [eu1]</span>
+    </div>
+
+    <div class="toolbar">
+      <nav class="crumbs"><span>sftp.example.com</span><span class="sep">/</span><span class="last">inbound</span></nav>
+      <span class="note"></span>
+      <div class="search"><span class="scope">This folder</span><input placeholder="Filter inbound"></div>
+      <button class="btn">Refresh</button>
+      <button class="btn">New folder</button>
+      <button class="btn btn-primary">Upload</button>
+    </div>
+
+    <!-- ============ OVERVIEW CARD ============ -->
+
+    <!-- 1: not counted yet: a single line from the listing already loaded -->
+    <section class="card" data-state="idle">
+      <div class="head">
+        <strong>inbound</strong>
+        <span class="muted">38 files · 412 MB · 6 subfolders directly in this folder</span>
+        <span class="right">
+          <span class="muted">Below the subfolders: not counted yet</span>
+          <button class="btn btn-sm">Count everything below</button>
+        </span>
+      </div>
+    </section>
+
+    <!-- 2: counting: totals grow as each call answers; the table stays usable -->
+    <section class="card" data-state="scan">
+      <div class="head">
+        <strong>Everything below inbound</strong>
+        <span class="muted"><span class="spinner"></span>&nbsp; Counting… 611 folders read · 7 s · call 1</span>
+        <span class="right"><button class="btn btn-sm">Stop</button></span>
+      </div>
+      <div class="totals">
+        <div class="stat is-partial"><div class="v">4,118</div><div class="k">files</div></div>
+        <div class="stat is-partial"><div class="v">611</div><div class="k">folders</div></div>
+        <div class="stat is-partial"><div class="v">12.6 GB</div><div class="k">total size</div></div>
+        <div class="stat is-partial"><div class="v">4</div><div class="k">levels deep</div></div>
+      </div>
+      <div class="progress"></div>
+    </section>
+
+    <!-- 3: counted -->
+    <section class="card" data-state="done" style="position:relative">
+      <div class="head">
+        <strong>Everything below inbound</strong>
+        <span class="muted">Counted 2 min ago in 31 s (3 calls)</span>
+        <span class="right"><button class="btn btn-sm">Count again</button></span>
+      </div>
+      <div class="totals">
+        <div class="stat"><div class="v">12,481</div><div class="k">files</div></div>
+        <div class="stat"><div class="v">1,302</div><div class="k">folders</div></div>
+        <div class="stat"><div class="v">38.4 GB</div><div class="k">total size</div></div>
+        <div class="stat"><div class="v">6</div><div class="k">levels deep</div></div>
+        <div class="stat"><div class="v">3.1 GB</div><div class="k">largest file · archive/2023/batch_0117.zip</div></div>
+      </div>
+      <div class="cols">
+        <div>
+          <div class="sub">Files by last change <span class="muted">· oldest 4 Jan 2023 in archive/2023/01</span></div>
+          <div class="agebar">
+            <span class="age-0" style="flex:41"></span><span class="age-1" style="flex:263"></span><span class="age-2" style="flex:1018"></span><span class="age-3" style="flex:3402"></span><span class="age-4" style="flex:7757"></span>
+          </div>
+          <div class="legend">
+            <div><span><i class="sw age-0"></i><b>41</b></span><span class="muted">today</span></div>
+            <div><span><i class="sw age-1"></i><b>263</b></span><span class="muted">this week</span></div>
+            <div><span><i class="sw age-2"></i><b>1,018</b></span><span class="muted">this month</span></div>
+            <div><span><i class="sw age-3"></i><b>3,402</b></span><span class="muted">this year</span></div>
+            <div><span><i class="sw age-4"></i><b>7,757</b></span><span class="muted">older</span></div>
+          </div>
+        </div>
+        <div>
+          <div class="sub">By type</div>
+          <div class="types">
+            <div class="t"><span class="ext">.pdf</span><span class="track"><span class="fill" style="width:77.6%;display:block"></span></span><span class="n">8,904 files</span><span class="n">29.8 GB</span></div>
+            <div class="t"><span class="ext">.xml</span><span class="track"><span class="fill" style="width:15.9%;display:block"></span></span><span class="n">2,611 files</span><span class="n">6.1 GB</span></div>
+            <div class="t"><span class="ext">.zip</span><span class="track"><span class="fill" style="width:5.5%;display:block"></span></span><span class="n">41 files</span><span class="n">2.1 GB</span></div>
+            <div class="t"><span class="ext">.csv</span><span class="track"><span class="fill" style="width:0.8%;display:block"></span></span><span class="n">712 files</span><span class="n">310 MB</span></div>
+            <div class="t"><span class="ext muted">other</span><span class="track"><span class="fill" style="width:0.2%;display:block"></span></span><span class="n">213 files</span><span class="n">58 MB</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="annot" style="top:8px;right:120px">1</span>
+      <span class="annot" style="top:118px;left:6px">2</span>
+      <span class="annot" style="top:96px;left:calc(54% + 10px)">3</span>
+    </section>
+
+    <!-- Arrivals strip, unchanged -->
+    <section class="card">
+      <div class="head"><strong>Arrivals</strong><span class="muted">41 files in the last 14 days</span></div>
+      <div class="days" id="days"></div>
+    </section>
+
+    <!-- ============ TABLE ============ -->
+    <div class="wrap" style="position:relative">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th class="num">Files</th>
+            <th class="num">Size</th>
+            <th data-state="done scan">Oldest file</th>
+            <th>Modified</th>
+            <th style="width:80px"></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <span class="annot" data-state="done" style="top:6px;left:620px">4</span>
+      <span class="annot" data-state="idle" style="top:72px;left:880px">5</span>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <h3>What the pins mark</h3>
+  <ol style="list-style:none;padding:0">
+    <li><span class="pin">1</span>The count runs only when you ask: <i>Count everything below</i> in the card, or <i>Count</i> on one folder row. The result is kept for the visit, so opening a subfolder shows its totals at once. <i>Count again</i> starts a new walk.</li>
+    <li><span class="pin">2</span>Ages answer "is anything stuck or piling up". The buckets use each file's modified time, which the walk already receives.</li>
+    <li><span class="pin">3</span>The type breakdown answers "what is taking the space". It is cheap, because the walk already has every name and size.</li>
+    <li><span class="pin">4</span>Once counted, folder rows show recursive files and size with a share bar, plus their oldest file. All columns sort, so "biggest folder" is one click.</li>
+    <li><span class="pin">5</span>Before counting, folder rows show what the listing already knows (direct items, muted) and a <i>Count</i> button on hover, to count just that one folder.</li>
+  </ol>
+  <h3>How it works underneath</h3>
+  <ul>
+    <li>The walk is the existing <code>count</code> op in the helper, extended to return the folders it has not read yet. The Console calls it again until nothing is left, like the search does today. Each call stays under the 20 s budget.</li>
+    <li>While it counts, the totals show "≥" and grow after each call. The file table is not covered by the busy card, so you can keep browsing.</li>
+    <li>Nothing is stored outside this tab. Folder names and sizes are customer data.</li>
+  </ul>
+</div>
+
+<script>
+const DIR = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.2l1.6 1.6H13A1.5 1.5 0 0 1 14.5 5v7A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12z"/></svg>';
+const FILE = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 1.8h5l3 3v9.4H4z M9 1.8v3h3"/></svg>';
+const ACT_DIR = '🗑', ACT_FILE = '⤓ 🗑';
+// name, direct items, files, size, share %, oldest, oldWarn, modified, scan state
+const dirs = [
+  ['archive', 14, '9,842', '31.2 GB', 81.3, '4 Jan 2023', false, '3 Dec', 'busy', '≥ 2,310'],
+  ['processed', 1604, '1,604', '4.9 GB', 12.8, '182 days', false, 'Today 09:12', 'done'],
+  ['errors', 412, '412', '1.1 GB', 2.9, '94 days', true, '28 Dec', 'done'],
+  ['pending', 286, '286', '702 MB', 1.8, '12 days', true, 'Today 08:40', 'done'],
+  ['reports', 12, '299', '48 MB', 0.1, '2 years', false, '1 Dec', 'wait'],
+  ['tmp', 0, '0', '0 B', 0, '', false, '14 Nov', 'done'],
+];
+const files = [
+  ['INV_2026-12-30_0041.pdf', '1.2 MB', 'Today 10:02', true],
+  ['INV_2026-12-30_0040.pdf', '884 KB', 'Today 09:57', true],
+  ['INV_2026-12-30_0039.xml', '42 KB', 'Today 09:51', true],
+  ['INV_2026-12-29_0038.pdf', '2.4 MB', 'Yesterday 17:20', false],
+  ['INV_2026-12-29_0037.pdf', '1.9 MB', 'Yesterday 16:03', false],
+  ['vendors_2026-12-29.csv', '310 KB', 'Yesterday 06:00', false],
+  ['INV_2026-12-28_0036.pdf', '760 KB', '28 Dec', false],
+];
+function render(state) {
+  const rows = [];
+  rows.push(`<tr><td colspan="6"><span class="name"><span class="ico-dir">${DIR}</span>..</span></td></tr>`);
+  for (const d of dirs) {
+    let filesCell, sizeCell, oldCell = '';
+    if (state === 'idle') {
+      filesCell = `<span class="pending">${d[1].toLocaleString('en-US')} item${d[1] === 1 ? '' : 's'}</span>`;
+      sizeCell = `<button class="btn btn-sm row-count${d[0] === 'archive' ? ' is-shown' : ''}">Count</button>`;
+    } else if (state === 'scan' && d[8] !== 'done') {
+      filesCell = d[8] === 'busy' ? `<span class="pending"><span class="spinner"></span>&nbsp; ${d[9]}</span>` : '<span class="pending">waiting</span>';
+      sizeCell = '<span class="pending">…</span>';
+      oldCell = '<td class="pending">…</td>';
+    } else {
+      filesCell = d[2];
+      const share = state === 'scan' ? 0 : d[4];
+      sizeCell = `<span class="sizecell">${d[3]}${state === 'done' ? `<span class="share"><i style="width:${Math.max(share, d[4] ? 1.5 : 0)}%"></i></span>` : ''}</span>`;
+      oldCell = `<td class="muted">${d[5] || '<span class="muted">empty</span>'}</td>`;
+    }
+    if (state === 'idle') oldCell = '';
+    rows.push(`<tr><td><span class="name"><span class="ico-dir">${DIR}</span>${d[0]}</span></td><td class="num">${filesCell}</td><td class="num">${sizeCell}</td>${oldCell}<td class="muted">${d[7]}</td><td class="acts">${ACT_DIR}</td></tr>`);
+  }
+  for (const f of files) {
+    rows.push(`<tr><td><span class="name"><span class="ico-file">${FILE}</span>${f[0]}${f[3] ? '<span class="tag-new">New today</span>' : ''}</span></td><td class="num"></td><td class="num">${f[1]}</td>${state === 'idle' ? '' : '<td></td>'}<td class="muted">${f[2]}</td><td class="acts">${ACT_FILE}</td></tr>`);
+  }
+  document.getElementById('rows').innerHTML = rows.join('');
+}
+// arrivals strip
+const counts = [2,4,0,0,3,5,2,4,6,0,0,3,4,3], start = new Date(2026, 11, 17);
+document.getElementById('days').innerHTML = counts.map((c, i) => {
+  const d = new Date(start); d.setDate(start.getDate() + i);
+  const we = d.getDay() === 0 || d.getDay() === 6;
+  const label = i === 13 ? 'Today' : i === 0 ? '17 Dec' : d.getDate();
+  return `<div class="day"><span class="stack">${'<span class="tick"></span>'.repeat(c)}</span><span class="lbl${i === 13 ? ' is-today' : ''}${we ? ' is-weekend' : ''}">${label}</span></div>`;
+}).join('');
+function set(s) {
+  document.body.className = 's-' + s;
+  document.querySelectorAll('.switcher button').forEach(b => b.classList.toggle('is-on', b.dataset.s === s));
+  render(s);
+}
+document.querySelectorAll('.switcher button').forEach(b => b.onclick = () => set(b.dataset.s));
+set('done');
+</script>
+</body>
+</html>
